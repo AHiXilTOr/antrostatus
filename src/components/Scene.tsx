@@ -1,5 +1,4 @@
-// src/components/Scene.tsx
-import { useMemo, useLayoutEffect, type CSSProperties } from 'react';
+import { useMemo, useLayoutEffect, useEffect, type CSSProperties } from 'react';
 import { OrbitControls, ContactShadows, Environment, useGLTF, Html, Line } from '@react-three/drei';
 import * as THREE from 'three';
 import { useStore } from '../store/useStore';
@@ -180,6 +179,13 @@ export const Scene = () => {
   const { scene } = useGLTF(MODEL_PATH);
   const riskZones = useStore((s) => s.riskZones);
   const resolvedTheme = useStore((s) => s.resolvedTheme);
+  const setModelLoaded = useStore((s) => s.setModelLoaded);
+
+  // Модель разрешилась (Suspense разблокировался) — сообщаем в стор
+  useEffect(() => {
+    setModelLoaded(true);
+    return () => setModelLoaded(false);
+  }, [setModelLoaded]);
 
   const clonedScene = useMemo(() => scene.clone(), [scene]);
 
@@ -419,5 +425,3 @@ export const Scene = () => {
     </>
   );
 };
-
-useGLTF.preload(MODEL_PATH);

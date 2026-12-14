@@ -1,4 +1,3 @@
-// src/store/useStore.ts
 import { create } from 'zustand';
 import { computeRisks, ZONE_MAP, type Severity } from '../data/zones';
 
@@ -43,6 +42,8 @@ interface AppState {
   riskZones: Map<string, Severity>;
   logs: LogEntry[];
   isScanning: boolean;
+  /** Флаг: 3D-модель загружена (Scene смонтирован после Suspense) */
+  modelLoaded: boolean;
 
   themeMode: ThemeMode;
   resolvedTheme: ResolvedTheme;
@@ -52,6 +53,7 @@ interface AppState {
   addLog: (message: string, type?: LogEntry['type']) => void;
   clearLogs: () => void;
   setScanning: (isScanning: boolean) => void;
+  setModelLoaded: (loaded: boolean) => void;
   setThemeMode: (mode: ThemeMode) => void;
   cycleThemeMode: () => void;
   initTheme: () => void;
@@ -66,6 +68,7 @@ export const useStore = create<AppState>((set, get) => {
     activeFactors: [],
     riskZones: new Map(),
     isScanning: false,
+    modelLoaded: false,
     themeMode: initialMode,
     resolvedTheme: resolveTheme(initialMode),
 
@@ -129,6 +132,7 @@ export const useStore = create<AppState>((set, get) => {
 
     clearLogs: () => set({ logs: [] }),
     setScanning: (isScanning) => set({ isScanning }),
+    setModelLoaded: (loaded) => set({ modelLoaded: loaded }),
 
     setThemeMode: (mode) => {
       try {

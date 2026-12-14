@@ -1,4 +1,3 @@
-// src/App.tsx
 import {
   useEffect, useRef, useLayoutEffect, useState, useMemo, Suspense,
   type CSSProperties,
@@ -103,13 +102,14 @@ const PanelTitle = ({ children, className }: { children: string; className?: str
 export const App = () => {
   const {
     activeFactors, toggleFactor, riskZones, logs,
+    modelLoaded,
     themeMode, resolvedTheme, cycleThemeMode, initTheme,
   } = useStore();
   const logContainerRef = useRef<HTMLDivElement>(null);
 
   // Прогресс загрузки 3D-модели (useGLTF в Scene подписан на тот же LoadingManager)
-  const { progress, active } = useProgress();
-  const isLoading = active || progress < 100;
+  const { progress } = useProgress();
+  const isLoading = !modelLoaded;
   const displayProgress = Math.min(100, Math.round(progress));
   const strokeDashoffset =
     LOADER_RING_CIRCUMFERENCE * (1 - displayProgress / 100);

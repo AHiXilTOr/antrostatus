@@ -1,4 +1,3 @@
-// src/data/zones.ts
 import {
   Cigarette, Wine, Pill, Coffee, Cloud, CupSoda,
   Scale, Armchair, Clock, Zap, Moon, HeartPulse, Gauge, Bone, Syringe, Sparkles,
