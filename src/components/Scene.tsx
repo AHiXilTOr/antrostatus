@@ -1,6 +1,8 @@
-import { useMemo, useLayoutEffect, useEffect, type CSSProperties } from 'react';
-import { OrbitControls, ContactShadows, Environment, useGLTF, Html, Line } from '@react-three/drei';
+// src/components/Scene.tsx
+import { useMemo, useLayoutEffect, useEffect, useRef, type CSSProperties } from 'react';
+import { OrbitControls, ContactShadows, Environment, Html, Line } from '@react-three/drei';
 import * as THREE from 'three';
+import type { Group } from 'three';
 import { useStore } from '../store/useStore';
 import {
   ALL_ZONES,
@@ -10,8 +12,6 @@ import {
   type BodyZone,
   type Severity,
 } from '../data/zones';
-
-const MODEL_PATH = '/models/human-skeleton.glb';
 
 // Синхронно с camera в App.tsx
 const CAMERA_Z = 8;
@@ -175,19 +175,18 @@ const ZoneCallout = ({
   );
 };
 
-export const Scene = () => {
-  const { scene } = useGLTF(MODEL_PATH);
+/**
+ * Принимает уже загруженную сцену пропом (её грузит useModelLoader).
+ * Клонирует, чтобы безопасно мутировать материалы, и навешивает шейдер свечения.
+ */
+export const Scene = ({ modelScene }: { modelScene: Group }) => {
   const riskZones = useStore((s) => s.riskZones);
   const resolvedTheme = useStore((s) => s.resolvedTheme);
-  const setModelLoaded = useStore((s) => s.setModelLoaded);
 
-  // Модель разрешилась (Suspense разблокировался) — сообщаем в стор
-  useEffect(() => {
-    setModelLoaded(true);
-    return () => setModelLoaded(false);
-  }, [setModelLoaded]);
+  const clonedScene = useMemo(() => modelScene.clone(), [modelScene]);
 
-  const clonedScene = useMemo(() => scene.clone(), [scene]);
+  // Материалы, созданные в useMemo, — чтобы можно было dispose при смене/размонтировании
+  const materialsRef = useRef<THREE.Material[]>([]);
 
   const allZones = ALL_ZONES;
 
@@ -218,6 +217,10 @@ export const Scene = () => {
   }, [clonedScene]);
 
   useMemo(() => {
+    // Освобождаем материалы прошлой итерации (при смене clonedScene / pointSources)
+    materialsRef.current.forEach((m) => m.dispose());
+    materialsRef.current = [];
+
     clonedScene.updateMatrixWorld(true);
 
     clonedScene.traverse((child) => {
@@ -315,8 +318,17 @@ export const Scene = () => {
       mesh.material = material;
       mesh.castShadow = true;
       mesh.receiveShadow = true;
+      materialsRef.current.push(material);
     });
   }, [clonedScene, pointSources]);
+
+  // Утилизация материалов при размонтировании Scene
+  useEffect(() => {
+    return () => {
+      materialsRef.current.forEach((m) => m.dispose());
+      materialsRef.current = [];
+    };
+  }, []);
 
   // Один проход по сцене: цвет и «блеск» силуэта под тему + свечение зон риска.
   // useLayoutEffect — чтобы не было вспышки светлой модели при загрузке в тёмной теме.

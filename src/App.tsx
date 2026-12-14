@@ -1,14 +1,15 @@
+// src/App.tsx
 import {
   useEffect, useRef, useLayoutEffect, useState, useMemo, Suspense,
   type CSSProperties,
 } from 'react';
 import { Canvas } from '@react-three/fiber';
-import { useProgress } from '@react-three/drei';
 import {
   Activity, Settings, User, FileText, Database, Power,
-  Sun, Moon, Monitor,
+  Sun, Moon, Monitor, RefreshCw,
 } from 'lucide-react';
 import { useStore } from './store/useStore';
+import { useModelLoader } from './hooks/useModelLoader';
 import { Scene } from './components/Scene';
 import { DraggablePanel } from './components/DraggablePanel';
 import {
@@ -49,6 +50,23 @@ const SEVERITY_LABELS: Record<Severity, string> = {
 // Радиус круга прогресса (в системе координат SVG 100×100)
 const LOADER_RING_RADIUS = 42;
 const LOADER_RING_CIRCUMFERENCE = 2 * Math.PI * LOADER_RING_RADIUS;
+
+// Задержка показа оверлея: если модель из кэша успела прийти раньше — не мигаем
+const LOADER_SHOW_DELAY_MS = 200;
+
+// Форматирование байтов и скорости для UI
+const formatBytes = (bytes: number): string => {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+};
+
+const formatSpeed = (bytesPerSec: number): string => {
+  if (bytesPerSec <= 0) return '';
+  if (bytesPerSec < 1024) return `${Math.round(bytesPerSec)} B/s`;
+  if (bytesPerSec < 1024 * 1024) return `${(bytesPerSec / 1024).toFixed(1)} KB/s`;
+  return `${(bytesPerSec / (1024 * 1024)).toFixed(2)} MB/s`;
+};
 
 // Auto-fit заголовок панели: если текст не влезает в одну строку — сжимает через transform: scale()
 const PanelTitle = ({ children, className }: { children: string; className?: string }) => {
@@ -102,15 +120,37 @@ const PanelTitle = ({ children, className }: { children: string; className?: str
 export const App = () => {
   const {
     activeFactors, toggleFactor, riskZones, logs,
-    modelLoaded,
+    modelScene, modelProgress, modelError, retryModel,
     themeMode, resolvedTheme, cycleThemeMode, initTheme,
   } = useStore();
   const logContainerRef = useRef<HTMLDivElement>(null);
 
-  // Прогресс загрузки 3D-модели (useGLTF в Scene подписан на тот же LoadingManager)
-  const { progress } = useProgress();
-  const isLoading = !modelLoaded;
-  const displayProgress = Math.min(100, Math.round(progress));
+  // Запускаем загрузку GLB с байтовым прогрессом
+  useModelLoader();
+
+  // Задержка показа оверлея, чтобы не мигать при загрузке из кэша
+  const [loaderVisible, setLoaderVisible] = useState(false);
+  useEffect(() => {
+    if (modelScene) {
+      setLoaderVisible(false);
+      return;
+    }
+    if (modelError) {
+      // Ошибку показываем сразу, без задержки
+      setLoaderVisible(true);
+      return;
+    }
+    const timer = setTimeout(() => setLoaderVisible(true), LOADER_SHOW_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [modelScene, modelError]);
+
+  const isModelReady = !!modelScene;
+  const isLoading = !isModelReady && !modelError;
+  const showOverlay = loaderVisible && (isLoading || !!modelError);
+
+  const { loaded, total, speed } = modelProgress;
+  const displayProgress =
+    total > 0 ? Math.min(100, Math.round((loaded / total) * 100)) : 0;
   const strokeDashoffset =
     LOADER_RING_CIRCUMFERENCE * (1 - displayProgress / 100);
 
@@ -139,6 +179,18 @@ export const App = () => {
     : themeMode === 'dark' ? 'Тема: Тёмная'
     : 'Тема: Системная';
 
+  const bytesLabel = useMemo(() => {
+    if (total > 0) {
+      return `${formatBytes(loaded)} / ${formatBytes(total)}`;
+    }
+    if (loaded > 0) {
+      return formatBytes(loaded);
+    }
+    return '...';
+  }, [loaded, total]);
+
+  const speedLabel = formatSpeed(speed);
+
   return (
     <div className={styles.appContainer} data-theme={resolvedTheme}>
       <div className={styles.bgGradient} />
@@ -148,7 +200,7 @@ export const App = () => {
           <ambientLight intensity={0.5} />
           <directionalLight position={[10, 10, 5]} intensity={1} />
           <Suspense fallback={null}>
-            <Scene />
+            {modelScene && <Scene modelScene={modelScene} />}
           </Suspense>
         </Canvas>
       </div>
@@ -172,6 +224,18 @@ export const App = () => {
           </button>
         </div>
       </div>
+
+      {/* Кнопка перезагрузки модели в правом верхнем углу */}
+      {modelScene && (
+        <button
+          className={styles.reloadBtn}
+          onClick={retryModel}
+          title="Перезагрузить модель"
+          aria-label="Перезагрузить модель"
+        >
+          <RefreshCw size="1.25rem" />
+        </button>
+      )}
 
       {/* 2–5. КАТЕГОРИИ ФАКТОРОВ РИСКА */}
       {FACTOR_CATEGORIES.map((category) => {
@@ -250,38 +314,58 @@ export const App = () => {
         </div>
       </DraggablePanel>
 
-      {/* Оверлей загрузки: круговой прогресс + процент */}
-      {isLoading && (
+      {/* Оверлей загрузки: круговой прогресс + байты + скорость, либо ошибка */}
+      {showOverlay && (
         <div className={styles.loaderOverlay} role="status" aria-live="polite">
-          <div className={styles.loaderContent}>
-            <div
-              className={styles.loaderRing}
-              role="progressbar"
-              aria-valuenow={displayProgress}
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-label="Загрузка 3D-модели"
-            >
-              <svg viewBox="0 0 100 100">
-                <circle
-                  className={styles.loaderRingBg}
-                  cx="50"
-                  cy="50"
-                  r={LOADER_RING_RADIUS}
-                />
-                <circle
-                  className={styles.loaderRingFg}
-                  cx="50"
-                  cy="50"
-                  r={LOADER_RING_RADIUS}
-                  strokeDasharray={LOADER_RING_CIRCUMFERENCE}
-                  strokeDashoffset={strokeDashoffset}
-                />
-              </svg>
-              <div className={styles.loaderPercent}>{displayProgress}%</div>
+          {modelError ? (
+            <div className={styles.loaderContent}>
+              <div className={styles.loaderError}>ОШИБКА ЗАГРУЗКИ МОДЕЛИ</div>
+              <div className={styles.loaderErrorMessage}>{modelError}</div>
+              <button
+                className={styles.loaderRetry}
+                onClick={retryModel}
+                type="button"
+              >
+                ПОВТОРИТЬ
+              </button>
             </div>
-            <div className={styles.loaderLabel}>ЗАГРУЗКА МОДЕЛИ</div>
-          </div>
+          ) : (
+            <div className={styles.loaderContent}>
+              <div
+                className={styles.loaderRing}
+                role="progressbar"
+                aria-valuenow={displayProgress}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-label="Загрузка 3D-модели"
+              >
+                <svg viewBox="0 0 100 100">
+                  <circle
+                    className={styles.loaderRingBg}
+                    cx="50"
+                    cy="50"
+                    r={LOADER_RING_RADIUS}
+                  />
+                  <circle
+                    className={styles.loaderRingFg}
+                    cx="50"
+                    cy="50"
+                    r={LOADER_RING_RADIUS}
+                    strokeDasharray={LOADER_RING_CIRCUMFERENCE}
+                    strokeDashoffset={strokeDashoffset}
+                  />
+                </svg>
+                <div className={styles.loaderPercent}>{displayProgress}%</div>
+              </div>
+              <div className={styles.loaderLabel}>ЗАГРУЗКА МОДЕЛИ</div>
+              <div className={styles.loaderStats}>
+                <div className={styles.loaderBytes}>{bytesLabel}</div>
+                {speedLabel && (
+                  <div className={styles.loaderSpeed}>{speedLabel}</div>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       )}
 

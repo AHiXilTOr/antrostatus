@@ -11,5 +11,19 @@ export default defineConfig({
   },
   build: {
     chunkSizeWarningLimit: 1500,
+    // ↓↓↓ ВОТ СЮДА добавляется three-vendor, если нужен отдельный чанк
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: 'three-vendor',
+              test: /[\\/](three|@react-three[\\/](fiber|drei))[\\/]/,
+              priority: 15,
+            },
+          ],
+        },
+      },
+    },
   },
 });
