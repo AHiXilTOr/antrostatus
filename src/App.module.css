@@ -42,14 +42,12 @@
 
   --tooltip-bg: rgba(30, 40, 50, 0.92);
 
-  /* Фон (базовые) */
   --bg-base-1: #e6edf3;
   --bg-base-2: #cdd9e4;
   --bg-glow: rgba(255, 255, 255, 0.55);
   --grid-color: rgba(44, 62, 80, 0.04);
   --scanline-color: rgba(44, 62, 80, 0.018);
 
-  /* «Мазки» — цветовые пятна (приглушённые) */
   --wash-1: rgba(120, 165, 205, 0.26);
   --wash-2: rgba(200, 180, 215, 0.20);
   --wash-3: rgba(140, 200, 215, 0.24);
@@ -103,7 +101,6 @@
   overflow: hidden;
 
   background:
-    /* 1. Горизонтальные скан-линии */
     repeating-linear-gradient(
       0deg,
       var(--scanline-color) 0,
@@ -111,12 +108,9 @@
       transparent 0.0625rem,
       transparent 0.3125rem
     ),
-    /* 2. Тонкая равномерная сетка */
     linear-gradient(var(--grid-color) 0.0625rem, transparent 0.0625rem),
     linear-gradient(90deg, var(--grid-color) 0.0625rem, transparent 0.0625rem),
-    /* 3. Мягкое центральное свечение */
     radial-gradient(ellipse at 50% 48%, var(--bg-glow) 0%, transparent 62%),
-    /* 4. База */
     linear-gradient(180deg, var(--bg-base-1) 0%, var(--bg-base-2) 100%);
   background-size:
     auto,
@@ -132,19 +126,16 @@
     0 0;
 }
 
-/* «Живописный» слой: размытые цветовые мазки и сектора */
 .bgGradient::before {
   content: '';
   position: absolute;
   inset: -20%;
   background:
-    /* Радиальные пятна-мазки разного размера и позиции */
     radial-gradient(38% 52% at 14% 18%, var(--wash-1) 0%, transparent 70%),
     radial-gradient(34% 44% at 84% 12%, var(--wash-2) 0%, transparent 72%),
     radial-gradient(44% 54% at 22% 86%, var(--wash-3) 0%, transparent 70%),
     radial-gradient(30% 40% at 76% 80%, var(--wash-4) 0%, transparent 70%),
     radial-gradient(56% 64% at 54% 44%, var(--wash-5) 0%, transparent 72%),
-    /* Сектора-клинья (conic) для «мазков кистью» */
     conic-gradient(
       from 210deg at 58% 42%,
       transparent 0deg,
@@ -158,7 +149,6 @@
   opacity: 0.9;
 }
 
-/* Шум для матовой текстуры */
 .bgGradient::after {
   content: '';
   position: absolute;
@@ -206,7 +196,7 @@
 }
 
 .panelTitle {
-  font-size: 0.5rem;
+  font-size: 0.5625rem;
   font-weight: 600;
   letter-spacing: 0.5px;
   color: var(--text-muted);
@@ -276,7 +266,25 @@
   color: var(--active-contrast) !important;
 }
 
-/* --- ЦВЕТА ИКОНОК ПО СМЫСЛУ --- */
+/* --- ФИКС: hover на активной кнопке не должен сбрасывать подсветку --- */
+/* В тёмной теме hover-правило выше имеет большую специфичность, чем .active,
+   из-за чего активная кнопка при наведении теряла фон и иконка становилась
+   нечитаемой (тёмная на тёмном). Возвращаем активное состояние. */
+.iconBtn.active:hover {
+  background: var(--active-bg);
+  box-shadow: 0 0.25rem 0.75rem rgba(44, 62, 80, 0.3);
+}
+
+.appContainer[data-theme="dark"] .iconBtn.active:hover {
+  background: var(--active-bg);
+  box-shadow: 0 0 1rem rgba(0, 200, 255, 0.35);
+}
+
+.appContainer[data-theme="dark"] .iconBtn.active:hover svg {
+  color: var(--active-contrast) !important;
+}
+
+/* --- ЦВЕТА ИКОНОК ПО СМЫСЛУ (fallback, инлайн-цвет фактора их перебивает) --- */
 .navPanel .iconBtn:nth-child(1) svg { color: #9b59b6; }
 .navPanel .iconBtn:nth-child(2) svg { color: #e67e22; }
 .navPanel .iconBtn:nth-child(3) svg { color: #f1c40f; }
@@ -313,7 +321,7 @@
   color: #fff;
   padding: 0.375rem 0.625rem;
   border-radius: 0.375rem;
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   white-space: nowrap;
   pointer-events: none;
   opacity: 0;
@@ -343,23 +351,118 @@
   transform: translateY(-50%) translateX(0);
 }
 
-/* --- ЗАМЕТКИ --- */
+/* --- ЗАМЕТКИ: рекомендации + расширенный лог --- */
 .logPanel {
-  width: 20rem;
+  width: 40rem;
   max-height: 70vh;
   align-items: stretch;
 }
 
-.logContent {
+.notesBody {
+  display: flex;
+  flex-direction: row;
+  gap: 0.5rem;
+  flex: 1;
+  min-height: 0;
+}
+
+.recommendations {
   flex: 1;
   overflow-y: auto;
-  font-family: 'Share Tech Mono', monospace;
-  font-size: 0.75rem;
-  line-height: 1.6;
   display: flex;
   flex-direction: column;
-  gap: 0.375rem;
-  padding-right: 0.375rem;
+  gap: 0.5rem;
+  padding-right: 0.25rem;
+}
+
+.recommendations::-webkit-scrollbar { width: 0.25rem; }
+.recommendations::-webkit-scrollbar-track { background: transparent; }
+.recommendations::-webkit-scrollbar-thumb {
+  background: var(--text-muted);
+  opacity: 0.4;
+  border-radius: 0.25rem;
+}
+
+.recEmpty {
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  opacity: 0.6;
+  text-align: center;
+  padding: 1rem 0;
+  letter-spacing: 0.5px;
+}
+
+.recItem {
+  background: rgba(255, 255, 255, 0.35);
+  border-left: 3px solid var(--text-muted);
+  border-radius: 0.25rem;
+  padding: 0.375rem 0.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+
+.appContainer[data-theme="dark"] .recItem {
+  background: rgba(0, 200, 255, 0.06);
+}
+
+.recHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.recZone {
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+  color: var(--text-main);
+}
+
+.recSeverity {
+  font-size: 0.625rem;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.recText {
+  font-size: 0.75rem;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+/* Лог справа — почти в 3 раза шире (было 5rem) */
+.logStrip {
+  flex: 0 0 14rem;
+  overflow-y: auto;
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 0.625rem;
+  line-height: 1.5;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding-right: 0.25rem;
+  padding-left: 0.5rem;
+  border-left: 1px solid var(--glass-border);
+  opacity: 0.5;
+  transition: opacity 0.2s ease;
+}
+
+.logStrip:hover {
+  opacity: 0.9;
+}
+
+.logStrip::-webkit-scrollbar { width: 0.1875rem; }
+.logStrip::-webkit-scrollbar-track { background: transparent; }
+.logStrip::-webkit-scrollbar-thumb {
+  background: var(--text-muted);
+  opacity: 0.35;
+  border-radius: 0.1875rem;
 }
 
 .logContent::-webkit-scrollbar { width: 0.25rem; }
@@ -378,11 +481,41 @@
   position: absolute;
   bottom: 1.25rem;
   right: 1.25rem;
-  font-size: 0.625rem;
+  font-size: 0.6875rem;
   color: var(--accent-red);
   text-transform: uppercase;
   letter-spacing: 0.5px;
   opacity: 0.8;
   pointer-events: none;
   z-index: 10;
+}
+
+/* --- ФИКС ПЕРЕКРЫТИЯ ТУЛТИПОВ --- */
+/* backdrop-filter у .panelGlass создаёт stacking context: тултип внутри
+   панели физически не может выйти над соседними панелями, которые идут
+   позже в DOM. Поднимаем саму панель, когда курсор на любой её кнопке. */
+.panelGlass {
+  overflow: visible;
+}
+
+.iconColumn {
+  overflow: visible;
+}
+
+.panelGlass:has(.iconBtn:hover),
+.panelGlass:has(.iconBtn:focus-visible) {
+  z-index: 999 !important;
+}
+
+.navPanel {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 100vh;
+  width: 3.5rem;
+  padding: 0.5rem 0.25rem;
+  border-radius: 0;
+  border-left: none;
+  z-index: 10;
+  justify-content: center;
 }

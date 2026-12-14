@@ -1,14 +1,36 @@
-import { useEffect, useMemo, type CSSProperties } from 'react';
+// src/components/Scene.tsx
+import { useMemo, useLayoutEffect, type CSSProperties } from 'react';
 import { OrbitControls, ContactShadows, Environment, useGLTF, Html, Line } from '@react-three/drei';
 import * as THREE from 'three';
 import { useStore } from '../store/useStore';
-import { CATEGORIES, ZONE_MAP, type ZoneDef } from '../data/zones';
+import {
+  ALL_ZONES,
+  ZONE_MAP,
+  SEVERITY_COLORS,
+  SEVERITY_RANK,
+  type BodyZone,
+  type Severity,
+} from '../data/zones';
 
 const MODEL_PATH = '/models/human-skeleton.glb';
 
 // Синхронно с camera в App.tsx
 const CAMERA_Z = 8;
 const CAMERA_FOV = 45;
+
+const SEVERITY_LABELS: Record<Severity, string> = {
+  low: 'НИЗКИЙ',
+  medium: 'СРЕДНИЙ',
+  high: 'ВЫСОКИЙ',
+};
+
+// Цвет силуэта под тему
+const MODEL_COLOR_LIGHT = '#c8d0d8';
+const MODEL_COLOR_DARK = '#3a4550';
+
+// Параметры «блеска» материала под тему: светлая — хром, тёмная — мат
+const MATERIAL_LIGHT = { metalness: 0.75, roughness: 0.25, envMapIntensity: 1 };
+const MATERIAL_DARK  = { metalness: 0.05, roughness: 0.9,  envMapIntensity: 0.25 };
 
 interface ZoneUniforms {
   uPointPos: { value: THREE.Vector3[] };
@@ -21,16 +43,19 @@ interface ZoneUniforms {
 
 const ZoneCallout = ({
   zone,
+  severity,
   scale,
   groupY,
   index,
 }: {
-  zone: ZoneDef;
+  zone: BodyZone;
+  severity: Severity;
   scale: number;
   groupY: number;
   index: number;
 }) => {
-  // Мировые координаты точек (модель -> сцена)
+  const color = SEVERITY_COLORS[severity];
+
   const worldPoints = useMemo(() => {
     if (zone.wholeBody) {
       return [new THREE.Vector3(0, groupY + 1.65 * scale, 0)];
@@ -41,6 +66,7 @@ const ZoneCallout = ({
     });
   }, [zone, scale, groupY]);
 
+  // centroid нужен только для позиционирования подписи (labelPos)
   const centroid = useMemo(() => {
     if (worldPoints.length === 0) return new THREE.Vector3();
     const acc = new THREE.Vector3();
@@ -59,16 +85,16 @@ const ZoneCallout = ({
     background: 'var(--glass-bg)',
     backdropFilter: 'blur(10px)',
     WebkitBackdropFilter: 'blur(10px)',
-    border: `1px solid ${zone.color}`,
-    borderLeft: `3px solid ${zone.color}`,
+    border: `1px solid ${color}`,
+    borderLeft: `3px solid ${color}`,
     borderRadius: '6px',
     padding: '4px 8px',
-    fontSize: '0.625rem',
+    fontSize: '0.6875rem',
     fontWeight: 600,
     letterSpacing: '0.5px',
     textTransform: 'uppercase',
     whiteSpace: 'nowrap',
-    color: zone.color,
+    color,
     boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
     pointerEvents: 'none',
     userSelect: 'none',
@@ -76,27 +102,75 @@ const ZoneCallout = ({
 
   return (
     <group>
-      {/* Маркеры в точках (для точечных зон) */}
+      {/* === Сферы: по одной группе на каждую точку зоны === */}
       {!isWhole &&
         worldPoints.map((wp, i) => (
-          <group key={i} position={wp}>
+          <group key={`sphere-${i}`} position={wp}>
+            {/* SOLID */}
             <mesh>
               <sphereGeometry args={[0.045, 16, 16]} />
-              <meshBasicMaterial color={zone.color} />
+              <meshBasicMaterial color={color} />
             </mesh>
             <mesh>
               <sphereGeometry args={[0.09, 16, 16]} />
-              <meshBasicMaterial color={zone.color} transparent opacity={0.22} depthWrite={false} />
+              <meshBasicMaterial
+                color={color}
+                transparent
+                opacity={0.22}
+                depthWrite={false}
+              />
+            </mesh>
+            {/* GHOST (сквозь тело) */}
+            <mesh>
+              <sphereGeometry args={[0.05, 16, 16]} />
+              <meshBasicMaterial
+                color={color}
+                transparent
+                opacity={0.45}
+                depthFunc={THREE.GreaterDepth}
+                depthWrite={false}
+              />
+            </mesh>
+            <mesh>
+              <sphereGeometry args={[0.10, 16, 16]} />
+              <meshBasicMaterial
+                color={color}
+                transparent
+                opacity={0.22}
+                depthFunc={THREE.GreaterDepth}
+                depthWrite={false}
+              />
             </mesh>
           </group>
         ))}
 
-      {/* Линия-выноска */}
-      {!isWhole && <Line points={[centroid, labelPos]} color={zone.color} lineWidth={1.5} />}
+      {/* === Линии: ОТ КАЖДОЙ сферы к подписи === */}
+      {!isWhole &&
+        worldPoints.map((wp, i) => (
+          <group key={`line-${i}`}>
+            {/* SOLID-линия — видна, когда не перекрыта моделью */}
+            <Line
+              points={[wp, labelPos]}
+              color={color}
+              lineWidth={1.5}
+            />
+            {/* GHOST-линия — видна только сквозь тело, тусклая */}
+            <Line
+              points={[wp, labelPos]}
+              color={color}
+              lineWidth={1.2}
+              transparent
+              opacity={0.35}
+              depthFunc={THREE.GreaterDepth}
+              depthWrite={false}
+            />
+          </group>
+        ))}
 
-      {/* Подпись */}
       <Html position={labelPos} center style={{ pointerEvents: 'none' }} zIndexRange={[20, 0]}>
-        <div style={labelStyle}>{zone.label}</div>
+        <div style={labelStyle}>
+          {zone.label} · {SEVERITY_LABELS[severity]}
+        </div>
       </Html>
     </group>
   );
@@ -104,25 +178,24 @@ const ZoneCallout = ({
 
 export const Scene = () => {
   const { scene } = useGLTF(MODEL_PATH);
-  const activeZones = useStore((s) => s.activeZones);
+  const riskZones = useStore((s) => s.riskZones);
+  const resolvedTheme = useStore((s) => s.resolvedTheme);
 
   const clonedScene = useMemo(() => scene.clone(), [scene]);
 
-  const allZones = useMemo(() => CATEGORIES.flatMap((c) => c.zones), []);
+  const allZones = ALL_ZONES;
 
-  // Плоский список всех точечных источников свечения (по одному на каждую точку зоны)
   const pointSources = useMemo(() => {
-    const arr: { zoneId: string; pos: [number, number, number]; radius: number; color: string }[] = [];
+    const arr: { zoneId: string; pos: [number, number, number]; radius: number }[] = [];
     allZones.forEach((z) => {
       if (z.wholeBody) return;
       z.points.forEach((pt) => {
-        arr.push({ zoneId: z.id, pos: pt.pos, radius: pt.radius, color: z.color });
+        arr.push({ zoneId: z.id, pos: pt.pos, radius: pt.radius });
       });
     });
     return arr;
   }, [allZones]);
 
-  // Масштаб и позиция: модель стоит на «полу» вьюпорта
   const { scale, groupY, floorY } = useMemo(() => {
     clonedScene.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(clonedScene);
@@ -138,7 +211,6 @@ export const Scene = () => {
     return { scale, groupY, floorY };
   }, [clonedScene]);
 
-  // Материалы + внедрение шейдера свечения
   useMemo(() => {
     clonedScene.updateMatrixWorld(true);
 
@@ -146,7 +218,6 @@ export const Scene = () => {
       const mesh = child as THREE.Mesh;
       if (!mesh.isMesh) return;
 
-      // Переводим точки зон из пространства модели в локальное пространство геометрии
       const inv = mesh.matrixWorld.clone().invert();
       const localPos = pointSources.map((s) => new THREE.Vector3(...s.pos).applyMatrix4(inv));
 
@@ -155,10 +226,7 @@ export const Scene = () => {
         value: pointSources.map((s) => s.radius),
       };
       const uPointColor: ZoneUniforms['uPointColor'] = {
-        value: pointSources.map((s) => {
-          const c = new THREE.Color(s.color);
-          return new THREE.Vector3(c.r, c.g, c.b);
-        }),
+        value: pointSources.map(() => new THREE.Vector3(0, 0, 0)),
       };
       const uPointActive: ZoneUniforms['uPointActive'] = {
         value: new Array(pointSources.length).fill(0),
@@ -178,9 +246,10 @@ export const Scene = () => {
       };
 
       const material = new THREE.MeshStandardMaterial({
-        color: '#c8d0d8',
-        metalness: 0.75,
-        roughness: 0.25,
+        color: MODEL_COLOR_LIGHT,
+        metalness: MATERIAL_LIGHT.metalness,
+        roughness: MATERIAL_LIGHT.roughness,
+        envMapIntensity: MATERIAL_LIGHT.envMapIntensity,
         emissive: new THREE.Color('#000000'),
         emissiveIntensity: 0,
       });
@@ -197,12 +266,10 @@ export const Scene = () => {
 
         const n = pointSources.length;
 
-        // Vertex: передаём локальную позицию вершины во фрагмент
         shader.vertexShader = shader.vertexShader
           .replace('#include <common>', '#include <common>\nvarying vec3 vLocalPos;')
           .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLocalPos = position;');
 
-        // Генерируем развёрнутый код по всем точкам (constant index — совместимо с GLSL1/WebGL1)
         let glowCode = '';
         for (let i = 0; i < n; i++) {
           glowCode += `
@@ -215,7 +282,6 @@ export const Scene = () => {
           `;
         }
 
-        // Fragment: объявляем uniform-массивы и добавляем свечение в totalEmissiveRadiance
         shader.fragmentShader = shader.fragmentShader
           .replace(
             '#include <common>',
@@ -246,49 +312,69 @@ export const Scene = () => {
     });
   }, [clonedScene, pointSources]);
 
-  // Обновляем активность точек и wholeBody при изменении activeZones
-  useEffect(() => {
-    const activeSet = new Set(activeZones);
+  // Один проход по сцене: цвет и «блеск» силуэта под тему + свечение зон риска.
+  // useLayoutEffect — чтобы не было вспышки светлой модели при загрузке в тёмной теме.
+  useLayoutEffect(() => {
+    const isDark = resolvedTheme === 'dark';
+    const baseColor = isDark ? MODEL_COLOR_DARK : MODEL_COLOR_LIGHT;
+    const matProps = isDark ? MATERIAL_DARK : MATERIAL_LIGHT;
 
     clonedScene.traverse((child) => {
       const mesh = child as THREE.Mesh;
       if (!mesh.isMesh) return;
 
-      const u = (mesh.material as THREE.MeshStandardMaterial)?.userData
-        ?.zoneUniforms as ZoneUniforms | undefined;
+      const mat = mesh.material as THREE.MeshStandardMaterial;
+
+      // Силуэт под тему: цвет и «блеск»
+      if (mat) {
+        mat.color.set(baseColor);
+        mat.metalness = matProps.metalness;
+        mat.roughness = matProps.roughness;
+        mat.envMapIntensity = matProps.envMapIntensity;
+        mat.needsUpdate = true;
+      }
+
+      // Свечение зон риска
+      const u = mat?.userData?.zoneUniforms as ZoneUniforms | undefined;
       if (!u) return;
 
-      // Пересоздаём массив активности (новая ссылка -> Three.js гарантированно загрузит)
-      u.uPointActive.value = pointSources.map((s) => (activeSet.has(s.zoneId) ? 1 : 0));
+      u.uPointActive.value = pointSources.map((s) => (riskZones.has(s.zoneId) ? 1 : 0));
+      u.uPointColor.value = pointSources.map((s) => {
+        const sev = riskZones.get(s.zoneId);
+        const hex = sev ? SEVERITY_COLORS[sev] : '#000000';
+        const c = new THREE.Color(hex);
+        return new THREE.Vector3(c.r, c.g, c.b);
+      });
 
-      // wholeBody: усредняем цвет всех активных wholeBody-зон
-      let r = 0;
-      let g = 0;
-      let b = 0;
-      let count = 0;
-      allZones.forEach((z) => {
-        if (z.wholeBody && activeSet.has(z.id)) {
-          const c = new THREE.Color(z.color);
-          r += c.r;
-          g += c.g;
-          b += c.b;
-          count += 1;
+      let maxSev: Severity | null = null;
+      riskZones.forEach((severity, zoneId) => {
+        const zone = ZONE_MAP[zoneId];
+        if (zone?.wholeBody) {
+          if (!maxSev || SEVERITY_RANK[severity] > SEVERITY_RANK[maxSev]) {
+            maxSev = severity;
+          }
         }
       });
 
-      if (count > 0) {
-        u.uWholeBodyColor.value.set(r / count, g / count, b / count);
+      if (maxSev) {
+        const c = new THREE.Color(SEVERITY_COLORS[maxSev]);
+        u.uWholeBodyColor.value.set(c.r, c.g, c.b);
         u.uWholeBodyIntensity.value = 0.35;
       } else {
         u.uWholeBodyIntensity.value = 0;
       }
     });
-  }, [activeZones, clonedScene, pointSources, allZones]);
+  }, [riskZones, resolvedTheme, clonedScene, pointSources]);
 
-  const activeZoneDefs = useMemo(
-    () => activeZones.map((id) => ZONE_MAP[id]).filter(Boolean) as ZoneDef[],
-    [activeZones]
-  );
+  const activeZoneDefs = useMemo(() => {
+    const arr: { zone: BodyZone; severity: Severity }[] = [];
+    riskZones.forEach((severity, zoneId) => {
+      const zone = ZONE_MAP[zoneId];
+      if (zone) arr.push({ zone, severity });
+    });
+    arr.sort((a, b) => SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity]);
+    return arr;
+  }, [riskZones]);
 
   return (
     <>
@@ -298,17 +384,21 @@ export const Scene = () => {
 
       <Environment preset="studio" />
 
-      {/* Модель: статична, стоит на полу */}
       <group position={[0, groupY, 0]} scale={scale}>
         <primitive object={clonedScene} />
       </group>
 
-      {/* Маркеры и выноски для активных зон */}
-      {activeZoneDefs.map((zone, idx) => (
-        <ZoneCallout key={zone.id} zone={zone} scale={scale} groupY={groupY} index={idx} />
+      {activeZoneDefs.map(({ zone, severity }, idx) => (
+        <ZoneCallout
+          key={zone.id}
+          zone={zone}
+          severity={severity}
+          scale={scale}
+          groupY={groupY}
+          index={idx}
+        />
       ))}
 
-      {/* Тень под ногами */}
       <ContactShadows
         position={[0, floorY, 0]}
         opacity={0.35}

@@ -1,16 +1,26 @@
-import { useEffect, useRef, Suspense } from 'react';
+// src/App.tsx
+import {
+  useEffect, useRef, useLayoutEffect, useState, useMemo, Suspense,
+  type CSSProperties,
+} from 'react';
 import { Canvas } from '@react-three/fiber';
 import {
   Activity, Settings, User, FileText, Database, Power,
-  Stethoscope, Brain, Heart, Wine, Cigarette, Pill,
-  Dna, Bone, TestTube, ScanFace,
   Sun, Moon, Monitor,
-  type LucideIcon,
 } from 'lucide-react';
 import { useStore } from './store/useStore';
 import { Scene } from './components/Scene';
 import { DraggablePanel } from './components/DraggablePanel';
-import { CATEGORIES, type CategoryDef, type ZoneDef } from './data/zones';
+import {
+  FACTOR_CATEGORIES,
+  ZONE_MAP,
+  SEVERITY_COLORS,
+  SEVERITY_RANK,
+  RECOMMENDATIONS,
+  type FactorDef,
+  type BodyZone,
+  type Severity,
+} from './data/zones';
 import styles from './App.module.css';
 
 const VW = typeof window !== 'undefined' ? window.innerWidth : 1920;
@@ -18,35 +28,77 @@ const VH = typeof window !== 'undefined' ? window.innerHeight : 1080;
 const TOP_ALIGN_Y = VH * 0.20;
 
 const X_NAV = 0;
-const X_DIAG = VW * 0.060;
-const X_DEP = VW * 0.120;
-const X_ANAL = VW * 0.180;
-const X_ORG = VW * 0.240;
+const X_DEP = VW * 0.060;
+const X_COND = VW * 0.120;
+const X_HERED = VW * 0.180;
+const X_LIFE = VW * 0.240;
 const X_NOTES = VW * 0.65;
 
-// Иконки по строковому имени — на случай, если zones.ts хранит их как string
-const ICON_MAP: Record<string, LucideIcon> = {
-  Stethoscope, Brain, Heart, Wine, Cigarette, Pill,
-  Dna, Bone, TestTube, ScanFace, Activity,
+const CATEGORY_LAYOUT: Record<string, { x: number; y: number; panelClass: string }> = {
+  dependencies: { x: X_DEP,   y: TOP_ALIGN_Y, panelClass: styles.dependenciesPanel },
+  condition:    { x: X_COND,  y: TOP_ALIGN_Y, panelClass: styles.diagnosesPanel },
+  heredity:     { x: X_HERED, y: TOP_ALIGN_Y, panelClass: styles.analysesPanel },
+  lifestyle:    { x: X_LIFE,  y: TOP_ALIGN_Y, panelClass: styles.organsPanel },
 };
 
-const resolveIcon = (icon: ZoneDef['icon']): LucideIcon => {
-  if (typeof icon === 'function') return icon as LucideIcon;
-  if (typeof icon === 'string' && icon in ICON_MAP) return ICON_MAP[icon];
-  return Activity; // безопасный fallback
+const SEVERITY_LABELS: Record<Severity, string> = {
+  low: 'НИЗКИЙ',
+  medium: 'СРЕДНИЙ',
+  high: 'ВЫСОКИЙ',
 };
 
-// Раскладка панелей по id категории — сохраняем твои позиции и CSS-классы
-const CATEGORY_LAYOUT = {
-  diagnoses:    { x: X_DIAG, y: TOP_ALIGN_Y, panelClass: styles.diagnosesPanel },
-  dependencies: { x: X_DEP,  y: TOP_ALIGN_Y, panelClass: styles.dependenciesPanel },
-  analyses:     { x: X_ANAL, y: TOP_ALIGN_Y, panelClass: styles.analysesPanel },
-  organs:       { x: X_ORG,  y: TOP_ALIGN_Y, panelClass: styles.organsPanel },
-} as const;
+// Auto-fit заголовок панели: если текст не влезает в одну строку — сжимает через transform: scale()
+const PanelTitle = ({ children, className }: { children: string; className?: string }) => {
+  const wrapRef = useRef<HTMLHeadingElement>(null);
+  const textRef = useRef<HTMLSpanElement>(null);
+  const [scale, setScale] = useState(1);
+
+  useLayoutEffect(() => {
+    const wrap = wrapRef.current;
+    const text = textRef.current;
+    if (!wrap || !text) return;
+
+    const measure = () => {
+      const available = wrap.clientWidth;
+      const natural = text.scrollWidth;
+      if (available > 0 && natural > available) {
+        setScale(available / natural);
+      } else {
+        setScale(1);
+      }
+    };
+
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(wrap);
+    return () => ro.disconnect();
+  }, [children]);
+
+  const wrapStyle: CSSProperties = {
+    display: 'flex',
+    justifyContent: 'center',
+    maxWidth: '100%',
+  };
+
+  const textStyle: CSSProperties = {
+    display: 'inline-block',
+    whiteSpace: 'nowrap',
+    transform: scale < 1 ? `scale(${scale})` : undefined,
+    transformOrigin: 'center center',
+  };
+
+  return (
+    <h2 ref={wrapRef} className={className} style={wrapStyle}>
+      <span ref={textRef} style={textStyle}>
+        {children}
+      </span>
+    </h2>
+  );
+};
 
 export const App = () => {
   const {
-    activeZones, toggleZone, addLog, logs,
+    activeFactors, toggleFactor, riskZones, logs,
     themeMode, resolvedTheme, cycleThemeMode, initTheme,
   } = useStore();
   const logContainerRef = useRef<HTMLDivElement>(null);
@@ -59,20 +111,16 @@ export const App = () => {
     }
   }, [logs]);
 
-  // Единый обработчик: активность и лог берутся из одного источника
-  const handleZoneClick = (zone: ZoneDef) => {
-    const isActive = activeZones.includes(zone.id);
-    toggleZone(zone.id);
-
-    if (isActive) {
-      addLog(
-        `СКАНИРОВАНИЕ ${zone.label.toUpperCase()} ОСТАНОВЛЕНО`,
-        'info',
-      );
-    } else {
-      addLog(zone.logMessage, zone.logType ?? 'warning');
-    }
-  };
+  // Активные зоны риска, отсортированные по убыванию severity
+  const activeZonesList = useMemo(() => {
+    const arr: { zone: BodyZone; severity: Severity }[] = [];
+    riskZones.forEach((severity, zoneId) => {
+      const zone = ZONE_MAP[zoneId];
+      if (zone) arr.push({ zone, severity });
+    });
+    arr.sort((a, b) => SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity]);
+    return arr;
+  }, [riskZones]);
 
   const ThemeIcon = themeMode === 'light' ? Sun : themeMode === 'dark' ? Moon : Monitor;
   const themeTooltip =
@@ -94,11 +142,8 @@ export const App = () => {
         </Canvas>
       </div>
 
-      {/* 1. НАВИГАЦИЯ — без изменений */}
-      <DraggablePanel
-        initialPosition={{ x: X_NAV, y: VH / 2 - VH * 0.18 }}
-        className={`${styles.panelGlass} ${styles.navPanel}`}
-      >
+      {/* 1. НАВИГАЦИЯ — фиксирована, не перемещается */}
+      <div className={`${styles.panelGlass} ${styles.navPanel}`}>
         <div className={styles.iconColumn}>
           <button className={styles.iconBtn}><Activity size="1.375rem" /><span className={styles.tooltip}>Статус</span></button>
           <button className={styles.iconBtn}><User size="1.375rem" /><span className={styles.tooltip}>Профиль</span></button>
@@ -115,11 +160,11 @@ export const App = () => {
             <span className={styles.tooltip}>{themeTooltip}</span>
           </button>
         </div>
-      </DraggablePanel>
+      </div>
 
-      {/* 2–5. КАТЕГОРИИ — из CATEGORIES, классы и позиции сохранены */}
-      {CATEGORIES.map((category: CategoryDef) => {
-        const layout = CATEGORY_LAYOUT[category.id as keyof typeof CATEGORY_LAYOUT];
+      {/* 2–5. КАТЕГОРИИ ФАКТОРОВ РИСКА */}
+      {FACTOR_CATEGORIES.map((category) => {
+        const layout = CATEGORY_LAYOUT[category.id];
         if (!layout) return null;
 
         return (
@@ -128,20 +173,20 @@ export const App = () => {
             initialPosition={{ x: layout.x, y: layout.y }}
             className={`${styles.panelGlass} ${styles.compactPanel} ${layout.panelClass}`}
           >
-            <h2 className={styles.panelTitle}>{category.title}</h2>
+            <PanelTitle className={styles.panelTitle}>{category.title}</PanelTitle>
             <div className={styles.iconColumn}>
-              {category.zones.map((zone: ZoneDef) => {
-                const isActive = activeZones.includes(zone.id);
-                const Icon = resolveIcon(zone.icon);
+              {category.factors.map((factor: FactorDef) => {
+                const isActive = activeFactors.includes(factor.id);
+                const Icon = factor.icon;
 
                 return (
                   <button
-                    key={zone.id}
+                    key={factor.id}
                     className={`${styles.iconBtn} ${styles.largeBtn} ${isActive ? styles.active : ''}`}
-                    onClick={() => handleZoneClick(zone)}
+                    onClick={() => toggleFactor(factor.id, factor.label)}
                   >
-                    <Icon size="2.25rem" />
-                    <span className={styles.tooltip}>{zone.tooltip ?? zone.label}</span>
+                    <Icon size="2.25rem" style={{ color: factor.color }} />
+                    <span className={styles.tooltip}>{factor.tooltip}</span>
                   </button>
                 );
               })}
@@ -150,18 +195,47 @@ export const App = () => {
         );
       })}
 
-      {/* 6. ЗАМЕТКИ — без изменений */}
+      {/* 6. ЗАМЕТКИ: рекомендации по активным зонам + узкий лог справа */}
       <DraggablePanel
         initialPosition={{ x: X_NOTES, y: TOP_ALIGN_Y }}
         className={`${styles.panelGlass} ${styles.logPanel}`}
       >
         <h2 className={styles.panelTitle}>ЗАМЕТКИ:</h2>
-        <div className={styles.logContent} ref={logContainerRef}>
-          {logs.map((log) => (
-            <div key={log.id} className={`${styles.logLine} ${styles[log.type]}`}>
-              <span className={styles.logTime}>[{log.timestamp}]</span> {log.message}
-            </div>
-          ))}
+        <div className={styles.notesBody}>
+          <div className={styles.recommendations}>
+            {activeZonesList.length === 0 ? (
+              <div className={styles.recEmpty}>НЕТ АКТИВНЫХ ЗОН РИСКА</div>
+            ) : (
+              activeZonesList.map(({ zone, severity }) => (
+                <div
+                  key={zone.id}
+                  className={styles.recItem}
+                  style={{ borderLeftColor: SEVERITY_COLORS[severity] }}
+                >
+                  <div className={styles.recHeader}>
+                    <span className={styles.recZone}>{zone.label}</span>
+                    <span
+                      className={styles.recSeverity}
+                      style={{ color: SEVERITY_COLORS[severity] }}
+                    >
+                      {SEVERITY_LABELS[severity]}
+                    </span>
+                  </div>
+                  <div className={styles.recText}>
+                    {RECOMMENDATIONS[zone.id]?.[severity] ?? ''}
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+
+          <div className={styles.logStrip} ref={logContainerRef}>
+            {logs.map((log) => (
+              <div key={log.id} className={`${styles.logLine} ${styles[log.type]}`}>
+                <span className={styles.logTime}>[{log.timestamp}]</span> {log.message}
+              </div>
+            ))}
+          </div>
         </div>
       </DraggablePanel>
 

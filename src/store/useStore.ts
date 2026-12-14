@@ -1,6 +1,7 @@
+// src/store/useStore.ts
 import { create } from 'zustand';
+import { computeRisks, ZONE_MAP, type Severity } from '../data/zones';
 
-// --- Типы ---
 export interface LogEntry {
   id: string;
   timestamp: string;
@@ -11,10 +12,8 @@ export interface LogEntry {
 export type ThemeMode = 'light' | 'dark' | 'system';
 export type ResolvedTheme = 'light' | 'dark';
 
-// --- Константы ---
 const THEME_STORAGE_KEY = 'antrostatus-theme';
 
-// --- Хелперы для темы ---
 const getSystemTheme = (): ResolvedTheme => {
   if (typeof window === 'undefined' || !window.matchMedia) return 'light';
   return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
@@ -37,21 +36,19 @@ const resolveTheme = (mode: ThemeMode): ResolvedTheme => {
   return mode === 'system' ? getSystemTheme() : mode;
 };
 
-// --- Стор ---
 interface AppState {
-  // Данные приложения
-  /** Массив id активных зон (из data/zones.ts). Можно комбинировать. */
-  activeZones: string[];
+  /** id активных факторов (из data/zones.ts) */
+  activeFactors: string[];
+  /** Карта: id зоны → максимальный уровень риска */
+  riskZones: Map<string, Severity>;
   logs: LogEntry[];
   isScanning: boolean;
 
-  // Тема
   themeMode: ThemeMode;
   resolvedTheme: ResolvedTheme;
 
-  // Действия
-  toggleZone: (id: string) => void;
-  clearZones: () => void;
+  toggleFactor: (id: string, label: string) => void;
+  clearFactors: () => void;
   addLog: (message: string, type?: LogEntry['type']) => void;
   clearLogs: () => void;
   setScanning: (isScanning: boolean) => void;
@@ -60,14 +57,14 @@ interface AppState {
   initTheme: () => void;
 }
 
-// Защита от двойной подписки в StrictMode
 let themeInitialized = false;
 
 export const useStore = create<AppState>((set, get) => {
   const initialMode = getInitialThemeMode();
 
   return {
-    activeZones: [],
+    activeFactors: [],
+    riskZones: new Map(),
     isScanning: false,
     themeMode: initialMode,
     resolvedTheme: resolveTheme(initialMode),
@@ -76,7 +73,7 @@ export const useStore = create<AppState>((set, get) => {
       {
         id: crypto.randomUUID(),
         timestamp: new Date().toLocaleTimeString('ru-RU'),
-        message: 'СИСТЕМА ANTOSTATUS ИНИЦИАЛИЗИРОВАНА.',
+        message: 'СИСТЕМА ANTROSTATUS ИНИЦИАЛИЗИРОВАНА.',
         type: 'info',
       },
       {
@@ -87,17 +84,35 @@ export const useStore = create<AppState>((set, get) => {
       },
     ],
 
-    toggleZone: (id) =>
-      set((state) => {
-        const isActive = state.activeZones.includes(id);
-        return {
-          activeZones: isActive
-            ? state.activeZones.filter((z) => z !== id)
-            : [...state.activeZones, id],
-        };
-      }),
+    toggleFactor: (id, label) => {
+      const { activeFactors } = get();
+      const isActive = activeFactors.includes(id);
+      const next = isActive
+        ? activeFactors.filter((f) => f !== id)
+        : [...activeFactors, id];
 
-    clearZones: () => set({ activeZones: [] }),
+      const risks = computeRisks(next);
+      set({ activeFactors: next, riskZones: risks });
+
+      get().addLog(
+        isActive
+          ? `ФАКТОР СНЯТ: ${label.toUpperCase()}`
+          : `ФАКТОР ДОБАВЛЕН: ${label.toUpperCase()}`,
+        isActive ? 'info' : 'warning',
+      );
+
+      if (risks.size > 0) {
+        const zoneLabels = Array.from(risks.keys())
+          .map((zoneId) => ZONE_MAP[zoneId]?.label ?? zoneId)
+          .join(', ')
+          .toUpperCase();
+        get().addLog(`ОБНОВЛЕНЫ ЗОНЫ РИСКА: ${zoneLabels}`, 'info');
+      } else {
+        get().addLog('ЗОНЫ РИСКА НЕ ОБНАРУЖЕНЫ', 'info');
+      }
+    },
+
+    clearFactors: () => set({ activeFactors: [], riskZones: new Map() }),
 
     addLog: (message, type = 'info') =>
       set((state) => ({
@@ -146,7 +161,6 @@ export const useStore = create<AppState>((set, get) => {
       if (typeof mql.addEventListener === 'function') {
         mql.addEventListener('change', handleChange);
       } else if (typeof mql.addListener === 'function') {
-        // Fallback для Safari < 14
         mql.addListener(handleChange);
       }
 
