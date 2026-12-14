@@ -6,7 +6,7 @@ import { CATEGORIES, ZONE_MAP, type ZoneDef } from '../data/zones';
 
 const MODEL_PATH = '/models/human-skeleton.glb';
 
-// Держим синхронно с camera в App.tsx
+// Синхронно с camera в App.tsx
 const CAMERA_Z = 8;
 const CAMERA_FOV = 45;
 

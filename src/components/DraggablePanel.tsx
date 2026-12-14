@@ -14,11 +14,11 @@ export const DraggablePanel: React.FC<DraggablePanelProps> = ({
   const [position, setPosition] = useState(initialPosition);
   const [isDragging, setIsDragging] = useState(false);
   
-  // Храним начальные координаты курсора и панели
+  // Начальные координаты курсора и панели
   const dragRef = useRef<{ startX: number; startY: number; panelX: number; panelY: number } | null>(null);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    // Игнорируем клик, если он пришелся на кнопку или интерактивный элемент
+    // Игнорируем клик, если он пришелся на кнопку
     if ((e.target as HTMLElement).closest('button')) return;
 
     setIsDragging(true);
@@ -28,7 +28,7 @@ export const DraggablePanel: React.FC<DraggablePanelProps> = ({
       panelX: position.x,
       panelY: position.y,
     };
-    // Захватываем указатель, чтобы не потерять его при быстром движении
+    // Захват указателя, чтобы не потерять его при быстром движении
     (e.target as HTMLElement).setPointerCapture(e.pointerId);
   };
 

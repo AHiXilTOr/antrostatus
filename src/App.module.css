@@ -94,7 +94,7 @@
   background: var(--bg-base-1);
 }
 
-/* --- ФУТУРИСТИЧНЫЙ ФОН --- */
+/* --- ФОН --- */
 .bgGradient {
   position: absolute;
   inset: 0;
@@ -103,7 +103,7 @@
   overflow: hidden;
 
   background:
-    /* 1. Горизонтальные скан-линии (очень тонкие) */
+    /* 1. Горизонтальные скан-линии */
     repeating-linear-gradient(
       0deg,
       var(--scanline-color) 0,
@@ -111,7 +111,7 @@
       transparent 0.0625rem,
       transparent 0.3125rem
     ),
-    /* 2. Тонкая равномерная сетка (без маски, очень слабая) */
+    /* 2. Тонкая равномерная сетка */
     linear-gradient(var(--grid-color) 0.0625rem, transparent 0.0625rem),
     linear-gradient(90deg, var(--grid-color) 0.0625rem, transparent 0.0625rem),
     /* 3. Мягкое центральное свечение */
