@@ -519,3 +519,77 @@
   z-index: 10;
   justify-content: center;
 }
+
+/* --- ОВЕРЛЕЙ ЗАГРУЗКИ --- */
+.loaderOverlay {
+  position: absolute;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.7);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  pointer-events: all;
+}
+
+.appContainer[data-theme="dark"] .loaderOverlay {
+  background: rgba(10, 16, 22, 0.8);
+}
+
+.loaderContent {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+}
+
+.loaderRing {
+  position: relative;
+  width: 6rem;
+  height: 6rem;
+}
+
+.loaderRing svg {
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+  overflow: visible;
+}
+
+.loaderRingBg {
+  fill: none;
+  stroke: var(--text-muted);
+  stroke-width: 3;
+  opacity: 0.25;
+}
+
+.loaderRingFg {
+  fill: none;
+  stroke: var(--accent-cyan);
+  stroke-width: 3;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.3s ease;
+}
+
+.loaderPercent {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 1.25rem;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  color: var(--text-main);
+}
+
+.loaderLabel {
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}

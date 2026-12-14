@@ -4,6 +4,7 @@ import {
   type CSSProperties,
 } from 'react';
 import { Canvas } from '@react-three/fiber';
+import { useProgress } from '@react-three/drei';
 import {
   Activity, Settings, User, FileText, Database, Power,
   Sun, Moon, Monitor,
@@ -27,7 +28,6 @@ const VW = typeof window !== 'undefined' ? window.innerWidth : 1920;
 const VH = typeof window !== 'undefined' ? window.innerHeight : 1080;
 const TOP_ALIGN_Y = VH * 0.20;
 
-const X_NAV = 0;
 const X_DEP = VW * 0.060;
 const X_COND = VW * 0.120;
 const X_HERED = VW * 0.180;
@@ -46,6 +46,10 @@ const SEVERITY_LABELS: Record<Severity, string> = {
   medium: 'СРЕДНИЙ',
   high: 'ВЫСОКИЙ',
 };
+
+// Радиус круга прогресса (в системе координат SVG 100×100)
+const LOADER_RING_RADIUS = 42;
+const LOADER_RING_CIRCUMFERENCE = 2 * Math.PI * LOADER_RING_RADIUS;
 
 // Auto-fit заголовок панели: если текст не влезает в одну строку — сжимает через transform: scale()
 const PanelTitle = ({ children, className }: { children: string; className?: string }) => {
@@ -102,6 +106,13 @@ export const App = () => {
     themeMode, resolvedTheme, cycleThemeMode, initTheme,
   } = useStore();
   const logContainerRef = useRef<HTMLDivElement>(null);
+
+  // Прогресс загрузки 3D-модели (useGLTF в Scene подписан на тот же LoadingManager)
+  const { progress, active } = useProgress();
+  const isLoading = active || progress < 100;
+  const displayProgress = Math.min(100, Math.round(progress));
+  const strokeDashoffset =
+    LOADER_RING_CIRCUMFERENCE * (1 - displayProgress / 100);
 
   useEffect(() => { initTheme(); }, [initTheme]);
 
@@ -238,6 +249,41 @@ export const App = () => {
           </div>
         </div>
       </DraggablePanel>
+
+      {/* Оверлей загрузки: круговой прогресс + процент */}
+      {isLoading && (
+        <div className={styles.loaderOverlay} role="status" aria-live="polite">
+          <div className={styles.loaderContent}>
+            <div
+              className={styles.loaderRing}
+              role="progressbar"
+              aria-valuenow={displayProgress}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-label="Загрузка 3D-модели"
+            >
+              <svg viewBox="0 0 100 100">
+                <circle
+                  className={styles.loaderRingBg}
+                  cx="50"
+                  cy="50"
+                  r={LOADER_RING_RADIUS}
+                />
+                <circle
+                  className={styles.loaderRingFg}
+                  cx="50"
+                  cy="50"
+                  r={LOADER_RING_RADIUS}
+                  strokeDasharray={LOADER_RING_CIRCUMFERENCE}
+                  strokeDashoffset={strokeDashoffset}
+                />
+              </svg>
+              <div className={styles.loaderPercent}>{displayProgress}%</div>
+            </div>
+            <div className={styles.loaderLabel}>ЗАГРУЗКА МОДЕЛИ</div>
+          </div>
+        </div>
+      )}
 
       <div className={styles.disclaimer}>
         !ДАННЫЙ СЕРВИС НЕ ЯВЛЯЕТСЯ МЕДИЦИНСКОЙ РЕКОМЕНДАЦИЕЙ!
