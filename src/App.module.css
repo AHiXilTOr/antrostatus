@@ -266,7 +266,7 @@
   color: var(--active-contrast) !important;
 }
 
-/* --- ФИКС: hover на активной кнопке не должен сбрасывать подсветку --- */
+/* hover на активной кнопке не должен сбрасывать подсветку */
 .iconBtn.active:hover {
   background: var(--active-bg);
   box-shadow: 0 0.25rem 0.75rem rgba(44, 62, 80, 0.3);
@@ -283,12 +283,7 @@
 
 /* --- ЦВЕТА ИКОНОК ПО СМЫСЛУ (fallback, инлайн-цвет фактора их перебивает) --- */
 .navPanel .iconBtn:nth-child(1) svg { color: #9b59b6; }
-.navPanel .iconBtn:nth-child(2) svg { color: #e67e22; }
-.navPanel .iconBtn:nth-child(3) svg { color: #f1c40f; }
-.navPanel .iconBtn:nth-child(4) svg { color: #d35400; }
-.navPanel .iconBtn:nth-child(5) svg { color: #7f8c8d; }
-.navPanel .iconBtn:nth-child(6) svg { color: #e74c3c; }
-.navPanel .iconBtn:nth-child(7) svg { color: var(--accent-cyan); }
+.navPanel .iconBtn:nth-child(2) svg { color: var(--accent-cyan); }
 
 .diagnosesPanel .iconBtn:nth-child(1) svg { color: #8e44ad; }
 .diagnosesPanel .iconBtn:nth-child(2) svg { color: #d35400; }
@@ -348,28 +343,20 @@
   transform: translateY(-50%) translateX(0);
 }
 
-/* --- ЗАМЕТКИ: рекомендации + расширенный лог --- */
+/* --- ЗАМЕТКИ: рекомендации по активным зонам риска --- */
 .logPanel {
-  width: 40rem;
+  width: 28rem;
   max-height: 70vh;
   align-items: stretch;
 }
 
-.notesBody {
-  display: flex;
-  flex-direction: row;
-  gap: 0.5rem;
-  flex: 1;
-  min-height: 0;
-}
-
 .recommendations {
   flex: 1;
+  width: 100%;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
-  padding-right: 0.25rem;
 }
 
 .recommendations::-webkit-scrollbar { width: 0.25rem; }
@@ -433,46 +420,6 @@
   color: var(--text-muted);
 }
 
-/* Лог справа */
-.logStrip {
-  flex: 0 0 14rem;
-  overflow-y: auto;
-  font-family: 'Share Tech Mono', monospace;
-  font-size: 0.625rem;
-  line-height: 1.5;
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  padding-right: 0.25rem;
-  padding-left: 0.5rem;
-  border-left: 1px solid var(--glass-border);
-  opacity: 0.5;
-  transition: opacity 0.2s ease;
-}
-
-.logStrip:hover {
-  opacity: 0.9;
-}
-
-.logStrip::-webkit-scrollbar { width: 0.1875rem; }
-.logStrip::-webkit-scrollbar-track { background: transparent; }
-.logStrip::-webkit-scrollbar-thumb {
-  background: var(--text-muted);
-  opacity: 0.35;
-  border-radius: 0.1875rem;
-}
-
-.logContent::-webkit-scrollbar { width: 0.25rem; }
-.logContent::-webkit-scrollbar-track { background: transparent; }
-.logContent::-webkit-scrollbar-thumb { background: var(--text-muted); opacity: 0.4; border-radius: 0.25rem; }
-
-.logLine { word-break: break-word; }
-.logTime { color: var(--text-muted); opacity: 0.7; margin-right: 0.25rem; }
-
-.info { color: var(--text-main); }
-.warning { color: var(--accent-yellow); font-weight: 600; }
-.error { color: var(--accent-red); font-weight: 600; }
-
 /* --- ДИСКЛЕЙМЕР --- */
 .disclaimer {
   position: absolute;
@@ -487,7 +434,7 @@
   z-index: 10;
 }
 
-/* --- ФИКС ПЕРЕКРЫТИЯ ТУЛТИПОВ --- */
+/* тултипы не должны обрезаться панелью */
 .panelGlass {
   overflow: visible;
 }
@@ -581,13 +528,13 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 1rem;
+  gap: 2rem;
 }
 
 .loaderRing {
   position: relative;
-  width: 6rem;
-  height: 6rem;
+  width: 7.5rem;
+  height: 7.5rem;
 }
 
 .loaderRing svg {
@@ -618,35 +565,34 @@
   left: 50%;
   transform: translate(-50%, -50%);
   font-family: 'Share Tech Mono', monospace;
-  font-size: 1.25rem;
+  font-size: 2.5rem;
   font-weight: 600;
-  letter-spacing: 0.5px;
+  letter-spacing: 1px;
   color: var(--text-main);
 }
 
 .loaderLabel {
   font-family: 'Share Tech Mono', monospace;
-  font-size: 0.75rem;
+  font-size: 1.5rem;
   font-weight: 600;
-  letter-spacing: 2px;
+  letter-spacing: 4px;
   text-transform: uppercase;
   color: var(--text-muted);
 }
 
-/* --- ЗАГРУЗКА: байты и скорость --- */
 .loaderStats {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.25rem;
-  margin-top: -0.25rem;
+  gap: 0.5rem;
+  margin-top: -0.5rem;
 }
 
 .loaderBytes,
 .loaderSpeed {
   font-family: 'Share Tech Mono', monospace;
-  font-size: 0.625rem;
-  letter-spacing: 0.5px;
+  font-size: 1.25rem;
+  letter-spacing: 1px;
   color: var(--text-muted);
 }
 
@@ -654,38 +600,67 @@
   opacity: 0.75;
 }
 
+/* indeterminate: total == 0, размер файла неизвестен — крутим кольцо */
+.loaderRingIndeterminate svg {
+  animation: loaderSpin 1.2s linear infinite;
+}
+
+@keyframes loaderSpin {
+  from { transform: rotate(-90deg); }
+  to   { transform: rotate(270deg); }
+}
+
+.loaderRingIndeterminate .loaderRingBg {
+  opacity: 0.15;
+}
+
+.loaderRingIndeterminate .loaderRingFg {
+  stroke-dasharray: 60 200;
+  animation: loaderDash 1.4s ease-in-out infinite;
+}
+
+@keyframes loaderDash {
+  0%   { stroke-dashoffset: 200; }
+  50%  { stroke-dashoffset: 100; }
+  100% { stroke-dashoffset: -60; }
+}
+
+.loaderRingIndeterminate .loaderPercent {
+  display: none;
+}
+
 /* --- ОШИБКА ЗАГРУЗКИ --- */
 .loaderError {
   font-family: 'Share Tech Mono', monospace;
-  font-size: 0.875rem;
+  font-size: 1.75rem;
   font-weight: 600;
-  letter-spacing: 1px;
+  letter-spacing: 2px;
   text-transform: uppercase;
   color: var(--accent-red);
 }
 
 .loaderErrorMessage {
   font-family: 'Share Tech Mono', monospace;
-  font-size: 0.6875rem;
+  font-size: 1.375rem;
   line-height: 1.4;
   color: var(--text-muted);
-  max-width: 22rem;
+  max-width: 44rem;
   text-align: center;
   word-break: break-word;
 }
 
 .loaderRetry {
-  margin-top: 0.5rem;
-  padding: 0.5rem 1.5rem;
+  margin-top: 1rem;
+  padding: 0.75rem 2.5rem;
   font-family: 'Share Tech Mono', monospace;
-  font-size: 0.75rem;
+  font-size: 1.5rem;
   font-weight: 600;
-  letter-spacing: 1.5px;
+  letter-spacing: 3px;
   text-transform: uppercase;
   color: var(--accent-cyan);
   background: transparent;
-  border: 1px solid var(--accent-cyan);
-  border-radius: 0.375rem;
+  border: 2px solid var(--accent-cyan);
+  border-radius: 0.5rem;
   cursor: pointer;
   transition: background 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
 }
@@ -693,7 +668,7 @@
 .loaderRetry:hover {
   background: var(--accent-cyan);
   color: var(--bg-base-1);
-  box-shadow: 0 0 0.75rem rgba(0, 168, 198, 0.4);
+  box-shadow: 0 0 1rem rgba(0, 168, 198, 0.4);
 }
 
 .loaderRetry:active {

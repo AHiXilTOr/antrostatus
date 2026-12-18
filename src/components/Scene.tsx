@@ -1,5 +1,5 @@
 // src/components/Scene.tsx
-import { useMemo, useLayoutEffect, useEffect, useRef, type CSSProperties } from 'react';
+import { useMemo, useLayoutEffect, useRef, type CSSProperties } from 'react';
 import { OrbitControls, ContactShadows, Environment, Html, Line } from '@react-three/drei';
 import * as THREE from 'three';
 import type { Group } from 'three';
@@ -13,7 +13,7 @@ import {
   type Severity,
 } from '../data/zones';
 
-// Синхронно с camera в App.tsx
+// синхронно с camera в App.tsx
 const CAMERA_Z = 8;
 const CAMERA_FOV = 45;
 
@@ -23,11 +23,11 @@ const SEVERITY_LABELS: Record<Severity, string> = {
   high: 'ВЫСОКИЙ',
 };
 
-// Цвет силуэта под тему
+// цвет силуэта под тему
 const MODEL_COLOR_LIGHT = '#c8d0d8';
 const MODEL_COLOR_DARK = '#3a4550';
 
-// Параметры «блеска» материала под тему: светлая — хром, тёмная — мат
+// светлая — хром, тёмная — мат
 const MATERIAL_LIGHT = { metalness: 0.75, roughness: 0.25, envMapIntensity: 1 };
 const MATERIAL_DARK  = { metalness: 0.05, roughness: 0.9,  envMapIntensity: 0.25 };
 
@@ -65,7 +65,6 @@ const ZoneCallout = ({
     });
   }, [zone, scale, groupY]);
 
-  // centroid нужен только для позиционирования подписи (labelPos)
   const centroid = useMemo(() => {
     if (worldPoints.length === 0) return new THREE.Vector3();
     const acc = new THREE.Vector3();
@@ -101,11 +100,10 @@ const ZoneCallout = ({
 
   return (
     <group>
-      {/* === Сферы: по одной группе на каждую точку зоны === */}
+      {/* SOLID + GHOST-сферы: ghost с depthFunc=GreaterDepth рендерится сквозь тело */}
       {!isWhole &&
         worldPoints.map((wp, i) => (
           <group key={`sphere-${i}`} position={wp}>
-            {/* SOLID */}
             <mesh>
               <sphereGeometry args={[0.045, 16, 16]} />
               <meshBasicMaterial color={color} />
@@ -119,7 +117,6 @@ const ZoneCallout = ({
                 depthWrite={false}
               />
             </mesh>
-            {/* GHOST (сквозь тело) */}
             <mesh>
               <sphereGeometry args={[0.05, 16, 16]} />
               <meshBasicMaterial
@@ -143,17 +140,10 @@ const ZoneCallout = ({
           </group>
         ))}
 
-      {/* === Линии: ОТ КАЖДОЙ сферы к подписи === */}
       {!isWhole &&
         worldPoints.map((wp, i) => (
           <group key={`line-${i}`}>
-            {/* SOLID-линия — видна, когда не перекрыта моделью */}
-            <Line
-              points={[wp, labelPos]}
-              color={color}
-              lineWidth={1.5}
-            />
-            {/* GHOST-линия — видна только сквозь тело, тусклая */}
+            <Line points={[wp, labelPos]} color={color} lineWidth={1.5} />
             <Line
               points={[wp, labelPos]}
               color={color}
@@ -175,17 +165,13 @@ const ZoneCallout = ({
   );
 };
 
-/**
- * Принимает уже загруженную сцену пропом (её грузит useModelLoader).
- * Клонирует, чтобы безопасно мутировать материалы, и навешивает шейдер свечения.
- */
 export const Scene = ({ modelScene }: { modelScene: Group }) => {
   const riskZones = useStore((s) => s.riskZones);
   const resolvedTheme = useStore((s) => s.resolvedTheme);
 
   const clonedScene = useMemo(() => modelScene.clone(), [modelScene]);
 
-  // Материалы, созданные в useMemo, — чтобы можно было dispose при смене/размонтировании
+  // материалы, созданные в useLayoutEffect ниже — чтобы dispose-ить при пересоздании и размонтировании
   const materialsRef = useRef<THREE.Material[]>([]);
 
   const allZones = ALL_ZONES;
@@ -216,17 +202,18 @@ export const Scene = ({ modelScene }: { modelScene: Group }) => {
     return { scale, groupY, floorY };
   }, [clonedScene]);
 
-  useMemo(() => {
-    // Освобождаем материалы прошлой итерации (при смене clonedScene / pointSources)
-    materialsRef.current.forEach((m) => m.dispose());
-    materialsRef.current = [];
-
+  // создание материалов — это побочный эффект (мутация clonedScene + dispose),
+  // поэтому useLayoutEffect, а не useMemo. Cleanup гарантирует dispose и при
+  // пересоздании (смена clonedScene/pointSources), и при размонтировании.
+  useLayoutEffect(() => {
     clonedScene.updateMatrixWorld(true);
 
     clonedScene.traverse((child) => {
       const mesh = child as THREE.Mesh;
       if (!mesh.isMesh) return;
 
+      // позиции точек зон переводим в локальные координаты каждого меша —
+      // шейдер сравнивает vLocalPos с uPointPos
       const inv = mesh.matrixWorld.clone().invert();
       const localPos = pointSources.map((s) => new THREE.Vector3(...s.pos).applyMatrix4(inv));
 
@@ -265,6 +252,7 @@ export const Scene = ({ modelScene }: { modelScene: Group }) => {
 
       material.userData.zoneUniforms = zoneUniforms;
 
+      // инжектим массив юниформов зон в стандартный шейдер MeshStandardMaterial
       material.onBeforeCompile = (shader) => {
         shader.uniforms.uPointPos = uPointPos;
         shader.uniforms.uPointRadius = uPointRadius;
@@ -313,6 +301,7 @@ export const Scene = ({ modelScene }: { modelScene: Group }) => {
           );
       };
 
+      // кэш программ по числу точек зон — иначе шейдер перекомпилируется каждый рендер
       material.customProgramCacheKey = () => `zoneGlowV1-${pointSources.length}`;
 
       mesh.material = material;
@@ -320,18 +309,15 @@ export const Scene = ({ modelScene }: { modelScene: Group }) => {
       mesh.receiveShadow = true;
       materialsRef.current.push(material);
     });
-  }, [clonedScene, pointSources]);
 
-  // Утилизация материалов при размонтировании Scene
-  useEffect(() => {
     return () => {
       materialsRef.current.forEach((m) => m.dispose());
       materialsRef.current = [];
     };
-  }, []);
+  }, [clonedScene, pointSources]);
 
-  // Один проход по сцене: цвет и «блеск» силуэта под тему + свечение зон риска.
-  // useLayoutEffect — чтобы не было вспышки светлой модели при загрузке в тёмной теме.
+  // тема + свечение активных зон. useLayoutEffect, чтобы не было вспышки
+  // светлой модели при загрузке в тёмной теме.
   useLayoutEffect(() => {
     const isDark = resolvedTheme === 'dark';
     const baseColor = isDark ? MODEL_COLOR_DARK : MODEL_COLOR_LIGHT;
@@ -343,7 +329,6 @@ export const Scene = ({ modelScene }: { modelScene: Group }) => {
 
       const mat = mesh.material as THREE.MeshStandardMaterial;
 
-      // Силуэт под тему: цвет и «блеск»
       if (mat) {
         mat.color.set(baseColor);
         mat.metalness = matProps.metalness;
@@ -352,7 +337,6 @@ export const Scene = ({ modelScene }: { modelScene: Group }) => {
         mat.needsUpdate = true;
       }
 
-      // Свечение зон риска
       const u = mat?.userData?.zoneUniforms as ZoneUniforms | undefined;
       if (!u) return;
 

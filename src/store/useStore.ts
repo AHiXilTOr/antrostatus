@@ -2,169 +2,246 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import type { Group } from 'three';
-import { computeRisks, ZONE_MAP, type Severity } from '../data/zones';
-
-export interface LogEntry {
-  id: string;
-  timestamp: string;
-  message: string;
-  type: 'info' | 'warning' | 'error';
-}
+import { computeRisks, type Severity } from '../data/zones';
+import {
+  QUESTION_BLOCKS,
+  getFactorsFromAnswers,
+  isBlockFilled,
+} from '../data/questions';
 
 export type ThemeMode = 'light' | 'dark' | 'system';
 export type ResolvedTheme = 'light' | 'dark';
+export type Screen = 'questions' | 'main';
 
 export interface ModelProgress {
   loaded: number;
   total: number;
-  speed: number; // байт в секунду
+  speed: number;
 }
 
-const LEGACY_THEME_KEY = 'antrostatus-theme';
-const STORE_KEY = 'antrostatus-state';
+// Заглушка аккаунта — потом прикрутим реальную авторизацию
+export interface Account {
+  id: string;
+  name: string;
+  email?: string;
+}
+
+// crypto.randomUUID нет в старых Android WebView (< 92) — фолбэк для Capacitor-сборки
+const uuid = (): string => {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+};
 
 const getSystemTheme = (): ResolvedTheme => {
   if (typeof window === 'undefined' || !window.matchMedia) return 'light';
   return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 };
 
-const getLegacyThemeMode = (): ThemeMode | null => {
-  if (typeof window === 'undefined') return null;
-  try {
-    const stored = window.localStorage.getItem(LEGACY_THEME_KEY);
-    if (stored === 'light' || stored === 'dark' || stored === 'system') return stored;
-  } catch {
-    // localStorage может быть недоступен
-  }
-  return null;
-};
+const resolveTheme = (mode: ThemeMode): ResolvedTheme =>
+  mode === 'system' ? getSystemTheme() : mode;
 
-const resolveTheme = (mode: ThemeMode): ResolvedTheme => {
-  return mode === 'system' ? getSystemTheme() : mode;
-};
+// Удаляет ответы, чьи dependsOn больше не удовлетворены (после смены ответа на родительский вопрос).
+// Цикл, потому что зависимость может быть цепочкой.
+function cleanDependentAnswers(answers: Record<string, string>): Record<string, string> {
+  const result = { ...answers };
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const block of QUESTION_BLOCKS) {
+      for (const q of block.questions) {
+        if (!q.dependsOn) continue;
+        if (result[q.id] === undefined) continue;
+        const depValue = result[q.dependsOn.questionId];
+        if (!depValue || !q.dependsOn.optionIds.includes(depValue)) {
+          delete result[q.id];
+          changed = true;
+        }
+      }
+    }
+  }
+  return result;
+}
+
+// activeFactors = факторы из ответов ∪ ручные переключения
+function computeActiveFactors(
+  answers: Record<string, string>,
+  manualFactors: string[],
+): string[] {
+  const fromAnswers = getFactorsFromAnswers(answers);
+  return [...new Set([...fromAnswers, ...manualFactors])];
+}
 
 interface AppState {
-  // Персист
-  activeFactors: string[];
-  logs: LogEntry[];
-  themeMode: ThemeMode;
+  // навигация
+  screen: Screen;
 
-  // Производные от персиста
+  // ответы на вопросы (persisted)
+  answers: Record<string, string>;
+
+  // факторы, включённые вручную (persisted) — для того, что нельзя получить из вопросов
+  manualFactors: string[];
+
+  // производные от answers + manualFactors
+  activeFactors: string[];
   riskZones: Map<string, Severity>;
+
+  // тема (persisted)
+  themeMode: ThemeMode;
   resolvedTheme: ResolvedTheme;
 
-  // Рантайм (не персистится)
-  isScanning: boolean;
+  // аккаунт (заглушка)
+  account: Account | null;
+
+  // модель (рантайм, не персистится — кэшируется HTTP)
   modelScene: Group | null;
   modelLoading: boolean;
   modelProgress: ModelProgress;
   modelError: string | null;
   modelAttempt: number;
 
-  // Действия
-  toggleFactor: (id: string, label: string) => void;
-  clearFactors: () => void;
-  addLog: (message: string, type?: LogEntry['type']) => void;
-  clearLogs: () => void;
-  setScanning: (isScanning: boolean) => void;
+  // навигация
+  setScreen: (screen: Screen) => void;
+  goToMain: () => void;
+  goToQuestions: () => void;
 
+  // ответы
+  setAnswer: (questionId: string, optionId: string) => void;
+  clearAnswer: (questionId: string) => void;
+  clearAllAnswers: () => void;
+  canGoToMain: () => boolean;
+
+  // факторы
+  toggleFactor: (id: string) => void;
+  clearManualFactors: () => void;
+
+  // аккаунт
+  setAccount: (account: Account | null) => void;
+  login: (name: string, email?: string) => void;
+  logout: () => void;
+
+  // модель
   setModelScene: (scene: Group | null) => void;
   setModelLoading: (loading: boolean) => void;
   setModelProgress: (loaded: number, total: number, speed: number) => void;
   setModelError: (error: string | null) => void;
   retryModel: () => void;
 
+  // тема
   setThemeMode: (mode: ThemeMode) => void;
   cycleThemeMode: () => void;
   initTheme: () => void;
 }
 
 interface PersistedState {
+  answers: Record<string, string>;
+  manualFactors: string[];
   themeMode: ThemeMode;
-  activeFactors: string[];
-  logs: LogEntry[];
 }
 
+// защита от повторной подписки на matchMedia в StrictMode
 let themeInitialized = false;
-
-const legacyTheme = getLegacyThemeMode();
-const initialThemeMode: ThemeMode = legacyTheme ?? 'system';
 
 export const useStore = create<AppState>()(
   persist(
     (set, get) => ({
+      screen: 'questions',
+      answers: {},
+      manualFactors: [],
       activeFactors: [],
       riskZones: new Map(),
-      themeMode: initialThemeMode,
-      resolvedTheme: resolveTheme(initialThemeMode),
-
-      isScanning: false,
+      themeMode: 'system',
+      resolvedTheme: resolveTheme('system'),
+      account: null,
       modelScene: null,
       modelLoading: false,
       modelProgress: { loaded: 0, total: 0, speed: 0 },
       modelError: null,
       modelAttempt: 0,
 
-      logs: [
-        {
-          id: crypto.randomUUID(),
-          timestamp: new Date().toLocaleTimeString('ru-RU'),
-          message: 'СИСТЕМА ANTROSTATUS ИНИЦИАЛИЗИРОВАНА.',
-          type: 'info',
-        },
-        {
-          id: crypto.randomUUID(),
-          timestamp: new Date().toLocaleTimeString('ru-RU'),
-          message: 'ОЖИДАНИЕ ВВОДА ДАННЫХ...',
-          type: 'info',
-        },
-      ],
+      setScreen: (screen) => set({ screen }),
 
-      toggleFactor: (id, label) => {
-        const { activeFactors } = get();
-        const isActive = activeFactors.includes(id);
-        const next = isActive
-          ? activeFactors.filter((f) => f !== id)
-          : [...activeFactors, id];
-
-        const risks = computeRisks(next);
-        set({ activeFactors: next, riskZones: risks });
-
-        get().addLog(
-          isActive
-            ? `ФАКТОР СНЯТ: ${label.toUpperCase()}`
-            : `ФАКТОР ДОБАВЛЕН: ${label.toUpperCase()}`,
-          isActive ? 'info' : 'warning',
-        );
-
-        if (risks.size > 0) {
-          const zoneLabels = Array.from(risks.keys())
-            .map((zoneId) => ZONE_MAP[zoneId]?.label ?? zoneId)
-            .join(', ')
-            .toUpperCase();
-          get().addLog(`ОБНОВЛЕНЫ ЗОНЫ РИСКА: ${zoneLabels}`, 'info');
-        } else {
-          get().addLog('ЗОНЫ РИСКА НЕ ОБНАРУЖЕНЫ', 'info');
-        }
+      // пускает на главный только если хотя бы один блок анкеты заполнен
+      goToMain: () => {
+        if (get().canGoToMain()) set({ screen: 'main' });
       },
 
-      clearFactors: () => set({ activeFactors: [], riskZones: new Map() }),
+      goToQuestions: () => set({ screen: 'questions' }),
 
-      addLog: (message, type = 'info') =>
-        set((state) => ({
-          logs: [
-            ...state.logs,
-            {
-              id: crypto.randomUUID(),
-              timestamp: new Date().toLocaleTimeString('ru-RU'),
-              message,
-              type,
-            },
-          ],
-        })),
+      setAnswer: (questionId, optionId) => {
+        const state = get();
+        const nextAnswers = cleanDependentAnswers({
+          ...state.answers,
+          [questionId]: optionId,
+        });
+        const nextActive = computeActiveFactors(nextAnswers, state.manualFactors);
+        set({
+          answers: nextAnswers,
+          activeFactors: nextActive,
+          riskZones: computeRisks(nextActive),
+        });
+      },
 
-      clearLogs: () => set({ logs: [] }),
-      setScanning: (isScanning) => set({ isScanning }),
+      clearAnswer: (questionId) => {
+        const state = get();
+        const nextAnswers = { ...state.answers };
+        delete nextAnswers[questionId];
+        const clean = cleanDependentAnswers(nextAnswers);
+        const nextActive = computeActiveFactors(clean, state.manualFactors);
+        set({
+          answers: clean,
+          activeFactors: nextActive,
+          riskZones: computeRisks(nextActive),
+        });
+      },
+
+      clearAllAnswers: () => {
+        const state = get();
+        const nextActive = computeActiveFactors({}, state.manualFactors);
+        set({
+          answers: {},
+          activeFactors: nextActive,
+          riskZones: computeRisks(nextActive),
+        });
+      },
+
+      canGoToMain: () => {
+        const { answers } = get();
+        return QUESTION_BLOCKS.some((block) => isBlockFilled(block, answers));
+      },
+
+      toggleFactor: (id) => {
+        const state = get();
+        const isManual = state.manualFactors.includes(id);
+        const nextManual = isManual
+          ? state.manualFactors.filter((f) => f !== id)
+          : [...state.manualFactors, id];
+        const nextActive = computeActiveFactors(state.answers, nextManual);
+        set({
+          manualFactors: nextManual,
+          activeFactors: nextActive,
+          riskZones: computeRisks(nextActive),
+        });
+      },
+
+      clearManualFactors: () => {
+        const state = get();
+        const nextActive = computeActiveFactors(state.answers, []);
+        set({
+          manualFactors: [],
+          activeFactors: nextActive,
+          riskZones: computeRisks(nextActive),
+        });
+      },
+
+      setAccount: (account) => set({ account }),
+      login: (name, email) => set({ account: { id: uuid(), name, email } }),
+      logout: () => set({ account: null }),
 
       setModelScene: (scene) => set({ modelScene: scene }),
       setModelLoading: (loading) => set({ modelLoading: loading }),
@@ -177,9 +254,8 @@ export const useStore = create<AppState>()(
           modelError: null,
         })),
 
-      setThemeMode: (mode) => {
-        set({ themeMode: mode, resolvedTheme: resolveTheme(mode) });
-      },
+      setThemeMode: (mode) =>
+        set({ themeMode: mode, resolvedTheme: resolveTheme(mode) }),
 
       cycleThemeMode: () => {
         const order: ThemeMode[] = ['light', 'dark', 'system'];
@@ -198,6 +274,7 @@ export const useStore = create<AppState>()(
           }
         };
 
+        // Safari < 14 не знает addEventListener на MediaQueryList
         if (typeof mql.addEventListener === 'function') {
           mql.addEventListener('change', handleChange);
         } else if (typeof mql.addListener === 'function') {
@@ -208,24 +285,35 @@ export const useStore = create<AppState>()(
       },
     }),
     {
-      name: STORE_KEY,
+      name: 'antrostatus-state-v2',
       storage: createJSONStorage(() => localStorage),
       partialize: (state): PersistedState => ({
+        answers: state.answers,
+        manualFactors: state.manualFactors,
         themeMode: state.themeMode,
-        activeFactors: state.activeFactors,
-        logs: state.logs,
       }),
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<PersistedState>;
+
+        // валидация: answers — только строки (на случай старого формата с массивами)
+        const rawAnswers = p.answers ?? {};
+        const answers: Record<string, string> = {};
+        for (const [k, v] of Object.entries(rawAnswers)) {
+          if (typeof v === 'string') answers[k] = v;
+        }
+
+        const manualFactors = Array.isArray(p.manualFactors) ? p.manualFactors : [];
+        const activeFactors = computeActiveFactors(answers, manualFactors);
         const themeMode = p.themeMode ?? current.themeMode;
-        const activeFactors = p.activeFactors ?? current.activeFactors;
+
         return {
           ...current,
-          themeMode,
-          resolvedTheme: resolveTheme(themeMode),
+          answers,
+          manualFactors,
           activeFactors,
           riskZones: computeRisks(activeFactors),
-          logs: p.logs ?? current.logs,
+          themeMode,
+          resolvedTheme: resolveTheme(themeMode),
         };
       },
     },

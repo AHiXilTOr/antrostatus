@@ -1,3 +1,4 @@
+// src/data/zones.ts
 import {
   Cigarette, Wine, Pill, Coffee, Cloud, CupSoda,
   Scale, Armchair, Clock, Zap, Moon, HeartPulse, Gauge, Bone, Syringe, Sparkles,
@@ -9,7 +10,13 @@ import {
 export const MIRROR_X = 1;
 
 export type Severity = 'low' | 'medium' | 'high';
-export type FactorCategoryId = 'dependencies' | 'condition' | 'heredity' | 'lifestyle';
+
+// id совпадают с CategoryId в questions.ts — 4 блока анкеты = 4 категории на главном
+export type FactorCategoryId =
+  | 'anthropometry'
+  | 'dopamine_loops'
+  | 'secondary_dependencies'
+  | 'nutrition';
 
 export interface ZonePoint {
   pos: [number, number, number];
@@ -35,6 +42,7 @@ export interface FactorDef {
 export interface FactorCategoryDef {
   id: FactorCategoryId;
   title: string;
+  icon: LucideIcon;
   factors: FactorDef[];
 }
 
@@ -61,7 +69,7 @@ export const SEVERITY_RANK: Record<Severity, number> = {
   high: 3,
 };
 
-// --- Зоны тела (анатомические области, не диагнозы) ---
+// --- Зоны тела ---
 const ZONES_RAW: BodyZone[] = [
   {
     id: 'head',
@@ -142,71 +150,83 @@ export const ZONE_MAP: Record<string, BodyZone> = Object.fromEntries(
 
 export const ALL_ZONES = ZONES_RAW;
 
-// --- Факторы риска ---
+// предвычислено — Scene.tsx фильтрует по этому списку на каждом рендере
+export const WHOLE_BODY_ZONES: BodyZone[] = ZONES_RAW.filter((z) => z.wholeBody);
+
+// --- Факторы риска, сгруппированные по 4 категориям (совпадают с блоками анкеты) ---
 export const FACTOR_CATEGORIES: FactorCategoryDef[] = [
   {
-    id: 'dependencies',
-    title: 'ЗАВИСИМОСТИ',
+    id: 'anthropometry',
+    title: 'АНТРОПОМЕТРИКА',
+    icon: Scale,
     factors: [
-      { id: 'smoking',       label: 'Курение',    tooltip: 'Курение',    icon: Cigarette, color: '#e67e22', category: 'dependencies' },
-      { id: 'alcohol',       label: 'Алкоголь',   tooltip: 'Алкоголь',   icon: Wine,      color: '#9b59b6', category: 'dependencies' },
-      { id: 'drugs',         label: 'Препараты',  tooltip: 'Препараты',  icon: Pill,      color: '#f1c40f', category: 'dependencies' },
-      { id: 'caffeine',      label: 'Кофеин',     tooltip: 'Кофеин',     icon: Coffee,    color: '#6f4e37', category: 'dependencies' },
-      { id: 'vaping',        label: 'Вейп',       tooltip: 'Вейп',       icon: Cloud,     color: '#95a5a6', category: 'dependencies' },
-      { id: 'energy_drinks', label: 'Энергетики', tooltip: 'Энергетики', icon: CupSoda,   color: '#e74c3c', category: 'dependencies' },
+      { id: 'overweight',           label: 'Избыточный вес',       tooltip: 'Лишний вес',          icon: Scale,       color: '#3498db', category: 'anthropometry' },
+      { id: 'sedentary',            label: 'Малоподвижность',      tooltip: 'Малоподвижность',     icon: Armchair,    color: '#7f8c8d', category: 'anthropometry' },
+      { id: 'age',                  label: 'Возраст 40+',          tooltip: 'Возраст 40+',         icon: Clock,       color: '#16a085', category: 'anthropometry' },
+      { id: 'previous_injury',      label: 'Травмы в анамнезе',    tooltip: 'Травмы в анамнезе',   icon: Bone,        color: '#7f8c8d', category: 'anthropometry' },
+      { id: 'family_osteoporosis',  label: 'Остеопороз',           tooltip: 'Остеопороз',          icon: Bone,        color: '#95a5a6', category: 'anthropometry' },
     ],
   },
   {
-    id: 'condition',
-    title: 'СОСТОЯНИЕ',
+    id: 'dopamine_loops',
+    title: 'ДОФАМИНОВЫЕ ПЕТЛИ',
+    icon: Brain,
     factors: [
-      { id: 'overweight',       label: 'Избыточный вес',      tooltip: 'Лишний вес',       icon: Scale,       color: '#3498db', category: 'condition' },
-      { id: 'sedentary',        label: 'Малоподвижность',     tooltip: 'Малоподвижность',  icon: Armchair,    color: '#7f8c8d', category: 'condition' },
-      { id: 'age',              label: 'Возраст 40+',         tooltip: 'Возраст 40+',      icon: Clock,       color: '#16a085', category: 'condition' },
-      { id: 'stress',           label: 'Хронический стресс',  tooltip: 'Стресс',           icon: Zap,         color: '#e74c3c', category: 'condition' },
-      { id: 'sleep',            label: 'Недосып',             tooltip: 'Недосып',          icon: Moon,        color: '#34495e', category: 'condition' },
-      { id: 'hypertension',     label: 'Гипертония',          tooltip: 'Гипертония',       icon: HeartPulse,  color: '#c0392b', category: 'condition' },
-      { id: 'high_cholesterol', label: 'Высокий холестерин',  tooltip: 'Холестерин',       icon: Gauge,       color: '#e67e22', category: 'condition' },
-      { id: 'previous_injury',  label: 'Травмы в анамнезе',   tooltip: 'Травмы в анамнезе', icon: Bone,       color: '#7f8c8d', category: 'condition' },
-      { id: 'diabetes_type2',   label: 'Диабет 2 типа',       tooltip: 'Диабет 2 типа',    icon: Syringe,     color: '#d35400', category: 'condition' },
-      { id: 'thyroid_disorder', label: 'Нарушение щитовидной', tooltip: 'Щитовидная',      icon: Sparkles,    color: '#16a085', category: 'condition' },
+      { id: 'smoking',           label: 'Курение',       tooltip: 'Курение',         icon: Cigarette,    color: '#e67e22', category: 'dopamine_loops' },
+      { id: 'vaping',            label: 'Вейп',          tooltip: 'Вейп',            icon: Cloud,        color: '#95a5a6', category: 'dopamine_loops' },
+      { id: 'alcohol',           label: 'Алкоголь',      tooltip: 'Алкоголь',        icon: Wine,         color: '#9b59b6', category: 'dopamine_loops' },
+      { id: 'drugs',             label: 'Препараты',     tooltip: 'Препараты',       icon: Pill,         color: '#f1c40f', category: 'dopamine_loops' },
+      { id: 'stress',            label: 'Хронический стресс', tooltip: 'Стресс',     icon: Zap,          color: '#e74c3c', category: 'dopamine_loops' },
+      { id: 'sleep',             label: 'Недосып',       tooltip: 'Недосып',         icon: Moon,         color: '#34495e', category: 'dopamine_loops' },
+      { id: 'family_alzheimer',  label: 'Альцгеймер',    tooltip: 'Альцгеймер',      icon: Brain,        color: '#7f8c8d', category: 'dopamine_loops' },
+      { id: 'family_stroke',     label: 'Инсульт',       tooltip: 'Инсульт',         icon: Brain,        color: '#8e44ad', category: 'dopamine_loops' },
     ],
   },
   {
-    id: 'heredity',
-    title: 'НАСЛЕДСТВЕННОСТЬ',
+    id: 'secondary_dependencies',
+    title: 'ВТОРИЧНЫЕ ЗАВИСИМОСТИ',
+    icon: Coffee,
     factors: [
-      { id: 'family_heart',       label: 'Сердце',     tooltip: 'Сердце',     icon: Heart,       color: '#c0392b', category: 'heredity' },
-      { id: 'family_diabetes',    label: 'Диабет',     tooltip: 'Диабет',     icon: Droplet,     color: '#d35400', category: 'heredity' },
-      { id: 'family_cancer',      label: 'Онкология',  tooltip: 'Онкология',  icon: ShieldAlert, color: '#8e44ad', category: 'heredity' },
-      { id: 'family_stroke',      label: 'Инсульт',    tooltip: 'Инсульт',    icon: Brain,       color: '#8e44ad', category: 'heredity' },
-      { id: 'family_kidney',      label: 'Почки',      tooltip: 'Почки',      icon: Droplets,    color: '#1abc9c', category: 'heredity' },
-      { id: 'family_thyroid',     label: 'Щитовидная', tooltip: 'Щитовидная', icon: Sparkles,    color: '#16a085', category: 'heredity' },
-      { id: 'family_alzheimer',   label: 'Альцгеймер', tooltip: 'Альцгеймер', icon: Brain,       color: '#7f8c8d', category: 'heredity' },
-      { id: 'family_osteoporosis', label: 'Остеопороз', tooltip: 'Остеопороз', icon: Bone,       color: '#95a5a6', category: 'heredity' },
+      { id: 'caffeine',          label: 'Кофеин',           tooltip: 'Кофеин',            icon: Coffee,       color: '#6f4e37', category: 'secondary_dependencies' },
+      { id: 'energy_drinks',     label: 'Энергетики',       tooltip: 'Энергетики',        icon: CupSoda,      color: '#e74c3c', category: 'secondary_dependencies' },
+      { id: 'sugar',             label: 'Много сахара',     tooltip: 'Много сахара',      icon: Candy,        color: '#e84393', category: 'secondary_dependencies' },
+      { id: 'processed_food',    label: 'Обработанная пища', tooltip: 'Обработанная пища', icon: Package,      color: '#8e44ad', category: 'secondary_dependencies' },
+      { id: 'fast_food',         label: 'Фастфуд',          tooltip: 'Фастфуд',           icon: Pizza,        color: '#e67e22', category: 'secondary_dependencies' },
+      { id: 'family_diabetes',   label: 'Диабет',           tooltip: 'Диабет',            icon: Droplet,      color: '#d35400', category: 'secondary_dependencies' },
+      { id: 'family_cancer',     label: 'Онкология',        tooltip: 'Онкология',         icon: ShieldAlert,  color: '#8e44ad', category: 'secondary_dependencies' },
+      { id: 'high_cholesterol',  label: 'Высокий холестерин', tooltip: 'Холестерин',       icon: Gauge,        color: '#e67e22', category: 'secondary_dependencies' },
+      { id: 'diabetes_type2',    label: 'Диабет 2 типа',    tooltip: 'Диабет 2 типа',     icon: Syringe,      color: '#d35400', category: 'secondary_dependencies' },
     ],
   },
   {
-    id: 'lifestyle',
-    title: 'ОБРАЗ ЖИЗНИ',
+    id: 'nutrition',
+    title: 'ПРАВИЛЬНОЕ ПИТАНИЕ',
+    icon: Utensils,
     factors: [
-      { id: 'sugar',           label: 'Много сахара',       tooltip: 'Много сахара',       icon: Candy,      color: '#e84393', category: 'lifestyle' },
-      { id: 'salt',            label: 'Много соли',         tooltip: 'Много соли',         icon: Utensils,   color: '#2ecc71', category: 'lifestyle' },
-      { id: 'dehydration',     label: 'Обезвоживание',      tooltip: 'Обезвоживание',      icon: Droplets,   color: '#1abc9c', category: 'lifestyle' },
-      { id: 'red_meat',        label: 'Много красного мяса', tooltip: 'Красное мясо',      icon: Beef,       color: '#c0392b', category: 'lifestyle' },
-      { id: 'fast_food',       label: 'Фастфуд',            tooltip: 'Фастфуд',            icon: Pizza,      color: '#e67e22', category: 'lifestyle' },
-      { id: 'low_sun',         label: 'Дефицит солнца',     tooltip: 'Мало солнца',        icon: Sun,        color: '#f1c40f', category: 'lifestyle' },
-      { id: 'screen_time',     label: 'Много экрана',       tooltip: 'Много экрана',       icon: Smartphone, color: '#3498db', category: 'lifestyle' },
-      { id: 'processed_food',  label: 'Обработанная пища',  tooltip: 'Обработанная пища',  icon: Package,    color: '#8e44ad', category: 'lifestyle' },
-      { id: 'low_fiber',       label: 'Мало клетчатки',     tooltip: 'Мало клетчатки',     icon: Wheat,      color: '#a0522d', category: 'lifestyle' },
+      { id: 'salt',              label: 'Много соли',       tooltip: 'Много соли',        icon: Utensils,     color: '#2ecc71', category: 'nutrition' },
+      { id: 'dehydration',       label: 'Обезвоживание',    tooltip: 'Обезвоживание',     icon: Droplets,     color: '#1abc9c', category: 'nutrition' },
+      { id: 'red_meat',          label: 'Много красного мяса', tooltip: 'Красное мясо',    icon: Beef,         color: '#c0392b', category: 'nutrition' },
+      { id: 'low_sun',           label: 'Дефицит солнца',   tooltip: 'Мало солнца',       icon: Sun,          color: '#f1c40f', category: 'nutrition' },
+      { id: 'screen_time',       label: 'Много экрана',     tooltip: 'Много экрана',      icon: Smartphone,   color: '#3498db', category: 'nutrition' },
+      { id: 'low_fiber',         label: 'Мало клетчатки',   tooltip: 'Мало клетчатки',    icon: Wheat,        color: '#a0522d', category: 'nutrition' },
+      { id: 'hypertension',      label: 'Гипертония',       tooltip: 'Гипертония',        icon: HeartPulse,   color: '#c0392b', category: 'nutrition' },
+      { id: 'thyroid_disorder',  label: 'Нарушение щитовидной', tooltip: 'Щитовидная',    icon: Sparkles,     color: '#16a085', category: 'nutrition' },
+      { id: 'family_heart',      label: 'Сердце',           tooltip: 'Сердце',            icon: Heart,        color: '#c0392b', category: 'nutrition' },
+      { id: 'family_kidney',     label: 'Почки',            tooltip: 'Почки',             icon: Droplets,     color: '#1abc9c', category: 'nutrition' },
+      { id: 'family_thyroid',    label: 'Щитовидная',       tooltip: 'Щитовидная',        icon: Sparkles,     color: '#16a085', category: 'nutrition' },
     ],
   },
 ];
 
+// факторы без вопроса в анкете — активируются только вручную на главном экране
+export const MANUAL_ONLY_FACTORS: string[] = [
+  'sedentary', 'age', 'previous_injury', 'family_osteoporosis',
+  'stress', 'sleep', 'family_alzheimer', 'family_stroke',
+  'family_diabetes', 'family_cancer', 'high_cholesterol', 'diabetes_type2',
+  'hypertension', 'thyroid_disorder', 'family_heart', 'family_kidney', 'family_thyroid',
+];
+
 // --- Правила комбинаций (AND: все факторы правила должны быть активны) ---
-// «Молчаливые» факторы (нет одиночных правил): caffeine, previous_injury, red_meat,
-// fast_food, low_sun, family_alzheimer, family_osteoporosis, energy_drinks,
-// processed_food, low_fiber.
 export const RISK_RULES: RiskRule[] = [
   // ===== ЗАВИСИМОСТИ =====
   { factors: ['smoking'], zone: 'lungs', severity: 'medium' },
@@ -409,12 +429,33 @@ export const RISK_RULES: RiskRule[] = [
   { factors: ['smoking', 'family_stroke', 'hypertension'], zone: 'vessels', severity: 'high' },
 ];
 
+// индекс правил по фактору — при клике перебираем только правила,
+// содержащие активный фактор, а не все ~130
+const RULES_BY_FACTOR: Map<string, RiskRule[]> = (() => {
+  const map = new Map<string, RiskRule[]>();
+  for (const rule of RISK_RULES) {
+    for (const f of rule.factors) {
+      const list = map.get(f);
+      if (list) list.push(rule);
+      else map.set(f, [rule]);
+    }
+  }
+  return map;
+})();
+
 // --- Комбинация активных факторов → карта зон с максимальным уровнем риска ---
 export function computeRisks(activeFactors: string[]): Map<string, Severity> {
   const result = new Map<string, Severity>();
+  const activeSet = new Set(activeFactors);
 
-  for (const rule of RISK_RULES) {
-    if (!rule.factors.every((f) => activeFactors.includes(f))) continue;
+  const candidates = new Set<RiskRule>();
+  for (const f of activeFactors) {
+    const rules = RULES_BY_FACTOR.get(f);
+    if (rules) for (const r of rules) candidates.add(r);
+  }
+
+  for (const rule of candidates) {
+    if (!rule.factors.every((f) => activeSet.has(f))) continue;
 
     const current = result.get(rule.zone);
     if (!current || SEVERITY_RANK[rule.severity] > SEVERITY_RANK[current]) {
