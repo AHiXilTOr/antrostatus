@@ -136,7 +136,7 @@ export const MainScreen = () => {
   const {
     activeFactors, toggleFactor, riskZones,
     modelScene, modelProgress, modelError, retryModel,
-    themeMode, resolvedTheme, cycleThemeMode, goToQuestions,
+    themeMode, cycleThemeMode, goToQuestions,
   } = useStore();
 
   const [loaderVisible, setLoaderVisible] = useState(false);

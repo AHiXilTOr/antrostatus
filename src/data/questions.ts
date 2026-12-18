@@ -29,8 +29,6 @@ export interface QuestionBlock {
   questions: Question[];
 }
 
-const ANY_FREQ = ['never', 'sometimes', 'often', 'always'] as const;
-
 const freqOptions = (
   prefix: string,
   activatesFor: { often?: string[]; always?: string[] } = {},
