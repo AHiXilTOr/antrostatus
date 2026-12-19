@@ -4,7 +4,10 @@ import {
   type CSSProperties,
 } from 'react';
 import { Canvas } from '@react-three/fiber';
-import { HelpCircle, Sun, Moon, Monitor, RefreshCw, type LucideIcon } from 'lucide-react';
+import {
+  HelpCircle, Sun, Moon, Monitor, RefreshCw, Activity,
+  type LucideIcon,
+} from 'lucide-react';
 import { useStore } from '../store/useStore';
 import { Scene } from './Scene';
 import { DraggablePanel } from './DraggablePanel';
@@ -14,6 +17,7 @@ import {
   SEVERITY_COLORS,
   SEVERITY_RANK,
   RECOMMENDATIONS,
+  computeFactorSeverities,
   type FactorDef,
   type BodyZone,
   type Severity,
@@ -24,23 +28,16 @@ const VW = typeof window !== 'undefined' ? window.innerWidth : 1920;
 const VH = typeof window !== 'undefined' ? window.innerHeight : 1080;
 const TOP_ALIGN_Y = VH * 0.20;
 
-// 4 панели категорий в ряд + заметки справа
-const X_ANTHRO = VW * 0.060;
-const X_DOPAM  = VW * 0.120;
-const X_SECOND = VW * 0.180;
-const X_NUTR   = VW * 0.240;
-const X_NOTES  = VW * 0.65;
+// панель рисков: правый край на 0.35*VW — симметрично заметкам (левый край заметок 0.65*VW)
+// ширина панели 22rem, а 1rem = VW/1920*16px
+const DIAGNOSES_WIDTH_PX = 22 * (VW / 1920 * 16);
+const X_DIAGNOSES = VW * 0.35 - DIAGNOSES_WIDTH_PX;
+const X_NOTES = VW * 0.65;
 
-// id категорий совпадают с CategoryId в questions.ts
-const CATEGORY_LAYOUT: Record<string, { x: number; y: number }> = {
-  anthropometry:          { x: X_ANTHRO, y: TOP_ALIGN_Y },
-  dopamine_loops:         { x: X_DOPAM,  y: TOP_ALIGN_Y },
-  secondary_dependencies: { x: X_SECOND, y: TOP_ALIGN_Y },
-  nutrition:              { x: X_NUTR,   y: TOP_ALIGN_Y },
-};
+const ALL_FACTORS: FactorDef[] = FACTOR_CATEGORIES.flatMap((c) => c.factors);
 
 const SEVERITY_LABELS: Record<Severity, string> = {
-  low: 'НИЗКИЙ',
+  low: 'СЛАБЫЙ',
   medium: 'СРЕДНИЙ',
   high: 'ВЫСОКИЙ',
 };
@@ -62,8 +59,6 @@ const formatSpeed = (bytesPerSec: number): string => {
   return `${(bytesPerSec / (1024 * 1024)).toFixed(2)} MB/s`;
 };
 
-// авто-фит заголовка панели: если текст не влезает — сжимаем через transform: scale().
-// учитывает ширину иконки, если она есть.
 const PanelTitle = ({
   children,
   className,
@@ -86,7 +81,6 @@ const PanelTitle = ({
     const measure = () => {
       const available = wrap.clientWidth;
       const iconEl = iconRef.current;
-      // +0.375rem на gap (совпадает с gap в wrapStyle ниже)
       const iconWidth = iconEl ? iconEl.getBoundingClientRect().width + 6 : 0;
       const textAvailable = available - iconWidth;
       const natural = text.scrollWidth;
@@ -124,7 +118,7 @@ const PanelTitle = ({
     <h2 ref={wrapRef} className={className} style={wrapStyle}>
       {Icon && (
         <span ref={iconRef} style={{ display: 'inline-flex', flexShrink: 0 }}>
-          <Icon size="0.875rem" />
+          <Icon size="1rem" />
         </span>
       )}
       <span ref={textRef} style={textStyle}>{children}</span>
@@ -134,7 +128,7 @@ const PanelTitle = ({
 
 export const MainScreen = () => {
   const {
-    activeFactors, toggleFactor, riskZones,
+    activeFactors, riskZones,
     modelScene, modelProgress, modelError, retryModel,
     themeMode, cycleThemeMode, goToQuestions,
   } = useStore();
@@ -173,6 +167,12 @@ export const MainScreen = () => {
     arr.sort((a, b) => SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity]);
     return arr;
   }, [riskZones]);
+
+  const activeSet = useMemo(() => new Set(activeFactors), [activeFactors]);
+  const factorSeverities = useMemo(
+    () => computeFactorSeverities(activeFactors),
+    [activeFactors],
+  );
 
   const ThemeIcon = themeMode === 'light' ? Sun : themeMode === 'dark' ? Moon : Monitor;
   const themeTooltip =
@@ -234,43 +234,45 @@ export const MainScreen = () => {
         </button>
       )}
 
-      {/* 4 категории факторов */}
-      {FACTOR_CATEGORIES.map((category) => {
-        const layout = CATEGORY_LAYOUT[category.id];
-        if (!layout) return null;
+      {/* панель РИСКИ */}
+      <DraggablePanel
+        initialPosition={{ x: X_DIAGNOSES, y: TOP_ALIGN_Y }}
+        className={`${styles.panelGlass} ${styles.diagnosesPanel}`}
+      >
+        <PanelTitle className={styles.panelTitle} icon={Activity}>
+          РИСКИ
+        </PanelTitle>
+        <div className={styles.factorGrid}>
+          {ALL_FACTORS.map((factor) => {
+            const isActive = activeSet.has(factor.id);
+            const severity = factorSeverities.get(factor.id);
+            const Icon = factor.icon;
 
-        return (
-          <DraggablePanel
-            key={category.id}
-            initialPosition={{ x: layout.x, y: layout.y }}
-            className={`${styles.panelGlass} ${styles.compactPanel}`}
-          >
-            <PanelTitle
-              className={styles.panelTitle}
-              icon={category.icon}
-            >
-              {category.title}
-            </PanelTitle>
-            <div className={styles.iconColumn}>
-              {category.factors.map((factor: FactorDef) => {
-                const isActive = activeFactors.includes(factor.id);
-                const Icon = factor.icon;
+            const cellClass = [
+              styles.factorCell,
+              isActive ? styles.factorCellActive : '',
+            ].filter(Boolean).join(' ');
 
-                return (
-                  <button
-                    key={factor.id}
-                    className={`${styles.iconBtn} ${styles.largeBtn} ${isActive ? styles.active : ''}`}
-                    onClick={() => toggleFactor(factor.id)}
-                  >
-                    <Icon size="2.25rem" style={{ color: factor.color }} />
-                    <span className={styles.tooltip}>{factor.tooltip}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </DraggablePanel>
-        );
-      })}
+            // активный со сработавшим правилом — цвет по severity (серый/жёлтый/красный),
+            // активный без правила — нейтральный (var(--text-main) из CSS)
+            const cellStyle: CSSProperties | undefined =
+              isActive && severity
+                ? { color: SEVERITY_COLORS[severity] }
+                : undefined;
+
+            return (
+              <div
+                key={factor.id}
+                className={cellClass}
+                style={cellStyle}
+                title={factor.tooltip}
+              >
+                <Icon size="2rem" />
+              </div>
+            );
+          })}
+        </div>
+      </DraggablePanel>
 
       {/* заметки */}
       <DraggablePanel

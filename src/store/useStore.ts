@@ -19,7 +19,6 @@ export interface ModelProgress {
   speed: number;
 }
 
-// Заглушка аккаунта — потом прикрутим реальную авторизацию
 export interface Account {
   id: string;
   name: string;
@@ -46,93 +45,45 @@ const getSystemTheme = (): ResolvedTheme => {
 const resolveTheme = (mode: ThemeMode): ResolvedTheme =>
   mode === 'system' ? getSystemTheme() : mode;
 
-// Удаляет ответы, чьи dependsOn больше не удовлетворены (после смены ответа на родительский вопрос).
-// Цикл, потому что зависимость может быть цепочкой.
-function cleanDependentAnswers(answers: Record<string, string>): Record<string, string> {
-  const result = { ...answers };
-  let changed = true;
-  while (changed) {
-    changed = false;
-    for (const block of QUESTION_BLOCKS) {
-      for (const q of block.questions) {
-        if (!q.dependsOn) continue;
-        if (result[q.id] === undefined) continue;
-        const depValue = result[q.dependsOn.questionId];
-        if (!depValue || !q.dependsOn.optionIds.includes(depValue)) {
-          delete result[q.id];
-          changed = true;
-        }
-      }
-    }
-  }
-  return result;
-}
-
-// activeFactors = факторы из ответов ∪ ручные переключения
-function computeActiveFactors(
-  answers: Record<string, string>,
-  manualFactors: string[],
-): string[] {
-  const fromAnswers = getFactorsFromAnswers(answers);
-  return [...new Set([...fromAnswers, ...manualFactors])];
-}
+// факторы из ответов без дублей
+const dedupFactors = (answers: Record<string, string>): string[] =>
+  [...new Set(getFactorsFromAnswers(answers))];
 
 interface AppState {
-  // навигация
   screen: Screen;
-
-  // ответы на вопросы (persisted)
+  selectedBlockId: string | null;
   answers: Record<string, string>;
-
-  // факторы, включённые вручную (persisted) — для того, что нельзя получить из вопросов
-  manualFactors: string[];
-
-  // производные от answers + manualFactors
   activeFactors: string[];
   riskZones: Map<string, Severity>;
-
-  // тема (persisted)
   themeMode: ThemeMode;
   resolvedTheme: ResolvedTheme;
-
-  // аккаунт (заглушка)
   account: Account | null;
-
-  // модель (рантайм, не персистится — кэшируется HTTP)
   modelScene: Group | null;
   modelLoading: boolean;
   modelProgress: ModelProgress;
   modelError: string | null;
   modelAttempt: number;
 
-  // навигация
-  setScreen: (screen: Screen) => void;
   goToMain: () => void;
   goToQuestions: () => void;
+  selectBlock: (blockId: string) => void;
+  backToBlocks: () => void;
 
-  // ответы
   setAnswer: (questionId: string, optionId: string) => void;
   clearAnswer: (questionId: string) => void;
   clearAllAnswers: () => void;
   canGoToMain: () => boolean;
 
-  // факторы
-  toggleFactor: (id: string) => void;
-  clearManualFactors: () => void;
-
-  // аккаунт
   setAccount: (account: Account | null) => void;
   login: (name: string, email?: string) => void;
   logout: () => void;
 
-  // модель
   setModelScene: (scene: Group | null) => void;
   setModelLoading: (loading: boolean) => void;
   setModelProgress: (loaded: number, total: number, speed: number) => void;
   setModelError: (error: string | null) => void;
   retryModel: () => void;
 
-  // тема
   setThemeMode: (mode: ThemeMode) => void;
   cycleThemeMode: () => void;
   initTheme: () => void;
@@ -140,19 +91,17 @@ interface AppState {
 
 interface PersistedState {
   answers: Record<string, string>;
-  manualFactors: string[];
   themeMode: ThemeMode;
 }
 
-// защита от повторной подписки на matchMedia в StrictMode
 let themeInitialized = false;
 
 export const useStore = create<AppState>()(
   persist(
     (set, get) => ({
       screen: 'questions',
+      selectedBlockId: null,
       answers: {},
-      manualFactors: [],
       activeFactors: [],
       riskZones: new Map(),
       themeMode: 'system',
@@ -164,22 +113,20 @@ export const useStore = create<AppState>()(
       modelError: null,
       modelAttempt: 0,
 
-      setScreen: (screen) => set({ screen }),
-
-      // пускает на главный только если хотя бы один блок анкеты заполнен
+      // пускает на главный, если хотя бы один блок пройден полностью
       goToMain: () => {
         if (get().canGoToMain()) set({ screen: 'main' });
       },
 
-      goToQuestions: () => set({ screen: 'questions' }),
+      // возврат на вопросы — всегда через экран выбора блока
+      goToQuestions: () => set({ screen: 'questions', selectedBlockId: null }),
+
+      selectBlock: (blockId) => set({ selectedBlockId: blockId }),
+      backToBlocks: () => set({ selectedBlockId: null }),
 
       setAnswer: (questionId, optionId) => {
-        const state = get();
-        const nextAnswers = cleanDependentAnswers({
-          ...state.answers,
-          [questionId]: optionId,
-        });
-        const nextActive = computeActiveFactors(nextAnswers, state.manualFactors);
+        const nextAnswers = { ...get().answers, [questionId]: optionId };
+        const nextActive = dedupFactors(nextAnswers);
         set({
           answers: nextAnswers,
           activeFactors: nextActive,
@@ -188,55 +135,23 @@ export const useStore = create<AppState>()(
       },
 
       clearAnswer: (questionId) => {
-        const state = get();
-        const nextAnswers = { ...state.answers };
+        const nextAnswers = { ...get().answers };
         delete nextAnswers[questionId];
-        const clean = cleanDependentAnswers(nextAnswers);
-        const nextActive = computeActiveFactors(clean, state.manualFactors);
+        const nextActive = dedupFactors(nextAnswers);
         set({
-          answers: clean,
+          answers: nextAnswers,
           activeFactors: nextActive,
           riskZones: computeRisks(nextActive),
         });
       },
 
       clearAllAnswers: () => {
-        const state = get();
-        const nextActive = computeActiveFactors({}, state.manualFactors);
-        set({
-          answers: {},
-          activeFactors: nextActive,
-          riskZones: computeRisks(nextActive),
-        });
+        set({ answers: {}, activeFactors: [], riskZones: new Map() });
       },
 
       canGoToMain: () => {
         const { answers } = get();
         return QUESTION_BLOCKS.some((block) => isBlockFilled(block, answers));
-      },
-
-      toggleFactor: (id) => {
-        const state = get();
-        const isManual = state.manualFactors.includes(id);
-        const nextManual = isManual
-          ? state.manualFactors.filter((f) => f !== id)
-          : [...state.manualFactors, id];
-        const nextActive = computeActiveFactors(state.answers, nextManual);
-        set({
-          manualFactors: nextManual,
-          activeFactors: nextActive,
-          riskZones: computeRisks(nextActive),
-        });
-      },
-
-      clearManualFactors: () => {
-        const state = get();
-        const nextActive = computeActiveFactors(state.answers, []);
-        set({
-          manualFactors: [],
-          activeFactors: nextActive,
-          riskZones: computeRisks(nextActive),
-        });
       },
 
       setAccount: (account) => set({ account }),
@@ -274,7 +189,6 @@ export const useStore = create<AppState>()(
           }
         };
 
-        // Safari < 14 не знает addEventListener на MediaQueryList
         if (typeof mql.addEventListener === 'function') {
           mql.addEventListener('change', handleChange);
         } else if (typeof mql.addListener === 'function') {
@@ -285,31 +199,42 @@ export const useStore = create<AppState>()(
       },
     }),
     {
-      name: 'antrostatus-state-v2',
+      name: 'antrostatus-state-v3',
       storage: createJSONStorage(() => localStorage),
       partialize: (state): PersistedState => ({
         answers: state.answers,
-        manualFactors: state.manualFactors,
         themeMode: state.themeMode,
       }),
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<PersistedState>;
 
-        // валидация: answers — только строки (на случай старого формата с массивами)
+        // валидация: оставляем только ответы, чьи question id и option id
+        // всё ещё существуют в текущей структуре вопросов.
+        // защищает от «висячих» ответов после правок в questions.ts.
         const rawAnswers = p.answers ?? {};
         const answers: Record<string, string> = {};
-        for (const [k, v] of Object.entries(rawAnswers)) {
-          if (typeof v === 'string') answers[k] = v;
+        for (const block of QUESTION_BLOCKS) {
+          for (const q of block.questions) {
+            const optId = rawAnswers[q.id];
+            if (typeof optId === 'string' && q.options.some((o) => o.id === optId)) {
+              answers[q.id] = optId;
+            }
+          }
         }
 
-        const manualFactors = Array.isArray(p.manualFactors) ? p.manualFactors : [];
-        const activeFactors = computeActiveFactors(answers, manualFactors);
+        const activeFactors = dedupFactors(answers);
         const themeMode = p.themeMode ?? current.themeMode;
+
+        // при новом заходе: если хотя бы один блок заполнен — сразу на экран модели
+        const hasFilledBlock = QUESTION_BLOCKS.some((block) =>
+          isBlockFilled(block, answers),
+        );
 
         return {
           ...current,
+          screen: hasFilledBlock ? 'main' : 'questions',
+          selectedBlockId: null,
           answers,
-          manualFactors,
           activeFactors,
           riskZones: computeRisks(activeFactors),
           themeMode,

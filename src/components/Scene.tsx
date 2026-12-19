@@ -1,6 +1,10 @@
 // src/components/Scene.tsx
-import { useMemo, useLayoutEffect, useRef, type CSSProperties } from 'react';
+import {
+  useMemo, useLayoutEffect, useRef, useState, useEffect,
+  type CSSProperties, type PointerEvent as ReactPointerEvent,
+} from 'react';
 import { OrbitControls, ContactShadows, Environment, Html, Line } from '@react-three/drei';
+import { useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { Group } from 'three';
 import { useStore } from '../store/useStore';
@@ -13,71 +17,129 @@ import {
   type Severity,
 } from '../data/zones';
 
-// синхронно с camera в App.tsx
+// синхронно с camera в MainScreen
 const CAMERA_Z = 8;
 const CAMERA_FOV = 45;
 
 const SEVERITY_LABELS: Record<Severity, string> = {
-  low: 'НИЗКИЙ',
+  low: 'СЛАБЫЙ',
   medium: 'СРЕДНИЙ',
   high: 'ВЫСОКИЙ',
 };
 
-// цвет силуэта под тему
-const MODEL_COLOR_LIGHT = '#c8d0d8';
+// светлая тема — почти белое тело, чтобы серый/жёлтый/красный маркеры читались
+const MODEL_COLOR_LIGHT = '#dde3ea';
+// тёмная — тёмно-серое тело
 const MODEL_COLOR_DARK = '#3a4550';
 
 // светлая — хром, тёмная — мат
-const MATERIAL_LIGHT = { metalness: 0.75, roughness: 0.25, envMapIntensity: 1 };
+const MATERIAL_LIGHT = { metalness: 0.65, roughness: 0.35, envMapIntensity: 0.9 };
 const MATERIAL_DARK  = { metalness: 0.05, roughness: 0.9,  envMapIntensity: 0.25 };
+
+// пороги пересечения подписей в мировых единицах
+const LABEL_MIN_VERTICAL = 0.26;
+const LABEL_MIN_HORIZONTAL = 1.1;
+const LABEL_SHIFT_STEP = 0.22;
+const LABEL_SHIFT_ATTEMPTS = 8;
 
 interface ZoneUniforms {
   uPointPos: { value: THREE.Vector3[] };
   uPointRadius: { value: number[] };
   uPointColor: { value: THREE.Vector3[] };
   uPointActive: { value: number[] };
-  uWholeBodyColor: { value: THREE.Vector3 };
-  uWholeBodyIntensity: { value: number };
+}
+
+interface ZoneLayout {
+  zone: BodyZone;
+  severity: Severity;
+  worldPoints: THREE.Vector3[];
+  labelPos: THREE.Vector3;
 }
 
 const ZoneCallout = ({
   zone,
   severity,
-  scale,
-  groupY,
-  index,
+  worldPoints,
+  labelPos,
+  showLabel,
+  onSelect,
+  onDrag,
 }: {
   zone: BodyZone;
   severity: Severity;
-  scale: number;
-  groupY: number;
-  index: number;
+  worldPoints: THREE.Vector3[];
+  labelPos: THREE.Vector3;
+  showLabel: boolean;
+  onSelect: () => void;
+  onDrag: (pos: THREE.Vector3) => void;
 }) => {
   const color = SEVERITY_COLORS[severity];
-
-  const worldPoints = useMemo(() => {
-    if (zone.wholeBody) {
-      return [new THREE.Vector3(0, groupY + 1.65 * scale, 0)];
-    }
-    return zone.points.map((pt) => {
-      const [x, y, z] = pt.pos;
-      return new THREE.Vector3(x * scale, groupY + y * scale, z * scale);
-    });
-  }, [zone, scale, groupY]);
-
-  const centroid = useMemo(() => {
-    if (worldPoints.length === 0) return new THREE.Vector3();
-    const acc = new THREE.Vector3();
-    worldPoints.forEach((p) => acc.add(p));
-    return acc.multiplyScalar(1 / worldPoints.length);
-  }, [worldPoints]);
+  const { camera, gl } = useThree();
+  const [isDragging, setIsDragging] = useState(false);
+  const dragRef = useRef<{
+    plane: THREE.Plane;
+    startWorld: THREE.Vector3;
+    startPos: THREE.Vector3;
+  } | null>(null);
 
   if (worldPoints.length === 0) return null;
 
-  const isWhole = !!zone.wholeBody;
-  const offsetX = centroid.x >= 0 ? 0.7 : -0.7;
-  const offsetY = 0.12 + (index % 4) * 0.14;
-  const labelPos = centroid.clone().add(new THREE.Vector3(offsetX, offsetY, 0));
+  // переводим клиентские координаты в мировые на заданной плоскости
+  const getWorldOnPlane = (clientX: number, clientY: number, plane: THREE.Plane) => {
+    const rect = gl.domElement.getBoundingClientRect();
+    const ndc = new THREE.Vector2(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    const raycaster = new THREE.Raycaster();
+    raycaster.setFromCamera(ndc, camera);
+    const hit = new THREE.Vector3();
+    const ok = raycaster.ray.intersectPlane(plane, hit);
+    return ok ? hit : new THREE.Vector3();
+  };
+
+  const handlePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    e.preventDefault();
+
+    // плоскость, перпендикулярная взгляду камеры, через текущую подпись
+    const camDir = new THREE.Vector3();
+    camera.getWorldDirection(camDir);
+    const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(camDir, labelPos);
+
+    const startWorld = getWorldOnPlane(e.clientX, e.clientY, plane);
+    dragRef.current = { plane, startWorld, startPos: labelPos.clone() };
+
+    setIsDragging(true);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // старые браузеры / synthetic pointerId — не критично
+    }
+  };
+
+  const handlePointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const st = dragRef.current;
+    if (!st) return;
+    e.stopPropagation();
+
+    const cur = getWorldOnPlane(e.clientX, e.clientY, st.plane);
+    const delta = cur.sub(st.startWorld);
+    onDrag(st.startPos.clone().add(delta));
+  };
+
+  const handlePointerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!dragRef.current) return;
+    dragRef.current = null;
+    setIsDragging(false);
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // ignore
+    }
+  };
 
   const labelStyle: CSSProperties = {
     background: 'var(--glass-bg)',
@@ -94,53 +156,76 @@ const ZoneCallout = ({
     whiteSpace: 'nowrap',
     color,
     boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
-    pointerEvents: 'none',
     userSelect: 'none',
+    pointerEvents: 'auto',
+    cursor: isDragging ? 'grabbing' : 'grab',
+    touchAction: 'none',
   };
 
   return (
     <group>
-      {/* SOLID + GHOST-сферы: ghost с depthFunc=GreaterDepth рендерится сквозь тело */}
-      {!isWhole &&
-        worldPoints.map((wp, i) => (
-          <group key={`sphere-${i}`} position={wp}>
-            <mesh>
-              <sphereGeometry args={[0.045, 16, 16]} />
-              <meshBasicMaterial color={color} />
-            </mesh>
-            <mesh>
-              <sphereGeometry args={[0.09, 16, 16]} />
-              <meshBasicMaterial
-                color={color}
-                transparent
-                opacity={0.22}
-                depthWrite={false}
-              />
-            </mesh>
-            <mesh>
-              <sphereGeometry args={[0.05, 16, 16]} />
-              <meshBasicMaterial
-                color={color}
-                transparent
-                opacity={0.45}
-                depthFunc={THREE.GreaterDepth}
-                depthWrite={false}
-              />
-            </mesh>
-            <mesh>
-              <sphereGeometry args={[0.10, 16, 16]} />
-              <meshBasicMaterial
-                color={color}
-                transparent
-                opacity={0.22}
-                depthFunc={THREE.GreaterDepth}
-                depthWrite={false}
-              />
-            </mesh>
-          </group>
-        ))}
+      {/* маркеры — кликабельные. клик по любому шару переключает видимость подписи зоны */}
+      {worldPoints.map((wp, i) => (
+        <group
+          key={`sphere-${i}`}
+          position={wp}
+          onClick={(e) => {
+            e.stopPropagation();
+            onSelect();
+          }}
+          onPointerOver={(e) => {
+            e.stopPropagation();
+            document.body.style.cursor = 'pointer';
+          }}
+          onPointerOut={() => {
+            document.body.style.cursor = 'auto';
+          }}
+        >
+          {/* SOLID */}
+          <mesh>
+            <sphereGeometry args={[0.045, 16, 16]} />
+            <meshBasicMaterial color={color} />
+          </mesh>
+          <mesh>
+            <sphereGeometry args={[0.09, 16, 16]} />
+            <meshBasicMaterial
+              color={color}
+              transparent
+              opacity={0.22}
+              depthWrite={false}
+            />
+          </mesh>
+          {/* GHOST (сквозь тело) */}
+          <mesh>
+            <sphereGeometry args={[0.05, 16, 16]} />
+            <meshBasicMaterial
+              color={color}
+              transparent
+              opacity={0.45}
+              depthFunc={THREE.GreaterDepth}
+              depthWrite={false}
+            />
+          </mesh>
+          <mesh>
+            <sphereGeometry args={[0.10, 16, 16]} />
+            <meshBasicMaterial
+              color={color}
+              transparent
+              opacity={0.22}
+              depthFunc={THREE.GreaterDepth}
+              depthWrite={false}
+            />
+          </mesh>
+          {/* невидимая зона клика — крупнее видимого маркера, чтобы легче попадать пальцем */}
+          <mesh>
+            <sphereGeometry args={[0.16, 8, 8]} />
+            <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+          </mesh>
+        </group>
+      ))}
 
-      {!isWhole &&
+      {/* линии + подпись — только когда showLabel */}
+      {showLabel &&
         worldPoints.map((wp, i) => (
           <group key={`line-${i}`}>
             <Line points={[wp, labelPos]} color={color} lineWidth={1.5} />
@@ -156,11 +241,24 @@ const ZoneCallout = ({
           </group>
         ))}
 
-      <Html position={labelPos} center style={{ pointerEvents: 'none' }} zIndexRange={[20, 0]}>
-        <div style={labelStyle}>
-          {zone.label} · {SEVERITY_LABELS[severity]}
-        </div>
-      </Html>
+      {showLabel && (
+        <Html
+          position={labelPos}
+          center
+          style={{ pointerEvents: 'auto' }}
+          zIndexRange={[100, 0]}
+        >
+          <div
+            style={labelStyle}
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerUp}
+            onPointerCancel={handlePointerUp}
+          >
+            {zone.label} · {SEVERITY_LABELS[severity]}
+          </div>
+        </Html>
+      )}
     </group>
   );
 };
@@ -170,16 +268,101 @@ export const Scene = ({ modelScene }: { modelScene: Group }) => {
   const resolvedTheme = useStore((s) => s.resolvedTheme);
 
   const clonedScene = useMemo(() => modelScene.clone(), [modelScene]);
-
-  // материалы, созданные в useLayoutEffect ниже — чтобы dispose-ить при пересоздании и размонтировании
   const materialsRef = useRef<THREE.Material[]>([]);
+
+  // userOverrides: zoneId -> хочет ли пользователь видеть подпись (true) или скрыть (false)
+  const [userOverrides, setUserOverrides] = useState<Map<string, boolean>>(new Map());
+
+  // пользовательские позиции подписей (после перетаскивания)
+  const [userLabelPositions, setUserLabelPositions] = useState<Map<string, THREE.Vector3>>(new Map());
+
+  const activeZoneDefs = useMemo(() => {
+    const arr: { zone: BodyZone; severity: Severity }[] = [];
+    riskZones.forEach((severity, zoneId) => {
+      const zone = ZONE_MAP[zoneId];
+      if (zone) arr.push({ zone, severity });
+    });
+    arr.sort((a, b) => SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity]);
+    return arr;
+  }, [riskZones]);
+
+  // топ-риск: одна зона с максимальной severity (первая среди максимальных)
+  const topRiskId = useMemo(() => {
+    if (activeZoneDefs.length === 0) return null;
+    const maxSev = activeZoneDefs[0].severity;
+    const top = activeZoneDefs.find((z) => z.severity === maxSev);
+    return top ? top.zone.id : null;
+  }, [activeZoneDefs]);
+
+  // по умолчанию видна только подпись топ-риска
+  const alwaysShowIds = useMemo(() => {
+    const set = new Set<string>();
+    if (topRiskId) set.add(topRiskId);
+    return set;
+  }, [topRiskId]);
+
+  // эффективное состояние видимости подписи для каждой активной зоны
+  const showStateMap = useMemo(() => {
+    const map = new Map<string, boolean>();
+    riskZones.forEach((_, zoneId) => {
+      const defaultState = alwaysShowIds.has(zoneId);
+      const override = userOverrides.get(zoneId);
+      map.set(zoneId, override !== undefined ? override : defaultState);
+    });
+    return map;
+  }, [riskZones, alwaysShowIds, userOverrides]);
+
+  // при смене рисков чистим override'ы и позиции для неактивных зон
+  useEffect(() => {
+    setUserOverrides((prev) => {
+      let changed = false;
+      const next = new Map(prev);
+      for (const zoneId of prev.keys()) {
+        if (!riskZones.has(zoneId)) {
+          next.delete(zoneId);
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+    setUserLabelPositions((prev) => {
+      let changed = false;
+      const next = new Map(prev);
+      for (const zoneId of prev.keys()) {
+        if (!riskZones.has(zoneId)) {
+          next.delete(zoneId);
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [riskZones]);
+
+  // тоггл видимости подписи зоны (клик по маркеру)
+  const toggleZone = (zoneId: string) => {
+    setUserOverrides((prev) => {
+      const next = new Map(prev);
+      const defaultState = alwaysShowIds.has(zoneId);
+      const override = prev.get(zoneId);
+      const current = override !== undefined ? override : defaultState;
+      next.set(zoneId, !current);
+      return next;
+    });
+  };
+
+  const handleLabelDrag = (zoneId: string, pos: THREE.Vector3) => {
+    setUserLabelPositions((prev) => {
+      const next = new Map(prev);
+      next.set(zoneId, pos);
+      return next;
+    });
+  };
 
   const allZones = ALL_ZONES;
 
   const pointSources = useMemo(() => {
     const arr: { zoneId: string; pos: [number, number, number]; radius: number }[] = [];
     allZones.forEach((z) => {
-      if (z.wholeBody) return;
       z.points.forEach((pt) => {
         arr.push({ zoneId: z.id, pos: pt.pos, radius: pt.radius });
       });
@@ -202,9 +385,7 @@ export const Scene = ({ modelScene }: { modelScene: Group }) => {
     return { scale, groupY, floorY };
   }, [clonedScene]);
 
-  // создание материалов — это побочный эффект (мутация clonedScene + dispose),
-  // поэтому useLayoutEffect, а не useMemo. Cleanup гарантирует dispose и при
-  // пересоздании (смена clonedScene/pointSources), и при размонтировании.
+  // создание материалов — побочный эффект (мутация clonedScene + dispose)
   useLayoutEffect(() => {
     clonedScene.updateMatrixWorld(true);
 
@@ -212,10 +393,20 @@ export const Scene = ({ modelScene }: { modelScene: Group }) => {
       const mesh = child as THREE.Mesh;
       if (!mesh.isMesh) return;
 
-      // позиции точек зон переводим в локальные координаты каждого меша —
-      // шейдер сравнивает vLocalPos с uPointPos
+      // обновляем мировую матрицу с учётом родительского group (scale + groupY)
+      mesh.updateWorldMatrix(true, false);
       const inv = mesh.matrixWorld.clone().invert();
-      const localPos = pointSources.map((s) => new THREE.Vector3(...s.pos).applyMatrix4(inv));
+
+      // переводим pos из пространства модели (0..1.8) в мировое,
+      // затем в локальное пространство меша
+      const localPos = pointSources.map((s) => {
+        const worldPos = new THREE.Vector3(
+          s.pos[0] * scale,
+          groupY + s.pos[1] * scale,
+          s.pos[2] * scale,
+        );
+        return worldPos.applyMatrix4(inv);
+      });
 
       const uPointPos: ZoneUniforms['uPointPos'] = { value: localPos };
       const uPointRadius: ZoneUniforms['uPointRadius'] = {
@@ -227,18 +418,12 @@ export const Scene = ({ modelScene }: { modelScene: Group }) => {
       const uPointActive: ZoneUniforms['uPointActive'] = {
         value: new Array(pointSources.length).fill(0),
       };
-      const uWholeBodyColor: ZoneUniforms['uWholeBodyColor'] = {
-        value: new THREE.Vector3(0, 0, 0),
-      };
-      const uWholeBodyIntensity: ZoneUniforms['uWholeBodyIntensity'] = { value: 0 };
 
       const zoneUniforms: ZoneUniforms = {
         uPointPos,
         uPointRadius,
         uPointColor,
         uPointActive,
-        uWholeBodyColor,
-        uWholeBodyIntensity,
       };
 
       const material = new THREE.MeshStandardMaterial({
@@ -252,14 +437,11 @@ export const Scene = ({ modelScene }: { modelScene: Group }) => {
 
       material.userData.zoneUniforms = zoneUniforms;
 
-      // инжектим массив юниформов зон в стандартный шейдер MeshStandardMaterial
       material.onBeforeCompile = (shader) => {
         shader.uniforms.uPointPos = uPointPos;
         shader.uniforms.uPointRadius = uPointRadius;
         shader.uniforms.uPointColor = uPointColor;
         shader.uniforms.uPointActive = uPointActive;
-        shader.uniforms.uWholeBodyColor = uWholeBodyColor;
-        shader.uniforms.uWholeBodyIntensity = uWholeBodyIntensity;
 
         const n = pointSources.length;
 
@@ -287,22 +469,18 @@ export const Scene = ({ modelScene }: { modelScene: Group }) => {
              uniform vec3 uPointPos[${n}];
              uniform float uPointRadius[${n}];
              uniform vec3 uPointColor[${n}];
-             uniform float uPointActive[${n}];
-             uniform vec3 uWholeBodyColor;
-             uniform float uWholeBodyIntensity;`
+             uniform float uPointActive[${n}];`
           )
           .replace(
             '#include <emissivemap_fragment>',
             `#include <emissivemap_fragment>
              vec3 zoneGlow = vec3(0.0);
              ${glowCode}
-             zoneGlow += uWholeBodyColor * uWholeBodyIntensity;
              totalEmissiveRadiance += zoneGlow * 1.6;`
           );
       };
 
-      // кэш программ по числу точек зон — иначе шейдер перекомпилируется каждый рендер
-      material.customProgramCacheKey = () => `zoneGlowV1-${pointSources.length}`;
+      material.customProgramCacheKey = () => `zoneGlowV2-${pointSources.length}`;
 
       mesh.material = material;
       mesh.castShadow = true;
@@ -314,10 +492,9 @@ export const Scene = ({ modelScene }: { modelScene: Group }) => {
       materialsRef.current.forEach((m) => m.dispose());
       materialsRef.current = [];
     };
-  }, [clonedScene, pointSources]);
+  }, [clonedScene, pointSources, scale, groupY]);
 
-  // тема + свечение активных зон. useLayoutEffect, чтобы не было вспышки
-  // светлой модели при загрузке в тёмной теме.
+  // тема + свечение активных точечных зон
   useLayoutEffect(() => {
     const isDark = resolvedTheme === 'dark';
     const baseColor = isDark ? MODEL_COLOR_DARK : MODEL_COLOR_LIGHT;
@@ -347,36 +524,100 @@ export const Scene = ({ modelScene }: { modelScene: Group }) => {
         const c = new THREE.Color(hex);
         return new THREE.Vector3(c.r, c.g, c.b);
       });
-
-      let maxSev: Severity | null = null;
-      riskZones.forEach((severity, zoneId) => {
-        const zone = ZONE_MAP[zoneId];
-        if (zone?.wholeBody) {
-          if (!maxSev || SEVERITY_RANK[severity] > SEVERITY_RANK[maxSev]) {
-            maxSev = severity;
-          }
-        }
-      });
-
-      if (maxSev) {
-        const c = new THREE.Color(SEVERITY_COLORS[maxSev]);
-        u.uWholeBodyColor.value.set(c.r, c.g, c.b);
-        u.uWholeBodyIntensity.value = 0.35;
-      } else {
-        u.uWholeBodyIntensity.value = 0;
-      }
     });
   }, [riskZones, resolvedTheme, clonedScene, pointSources]);
 
-  const activeZoneDefs = useMemo(() => {
-    const arr: { zone: BodyZone; severity: Severity }[] = [];
-    riskZones.forEach((severity, zoneId) => {
-      const zone = ZONE_MAP[zoneId];
-      if (zone) arr.push({ zone, severity });
+  // worldPoints + centroid для всех активных зон (без подписей)
+  const zoneLayoutBase = useMemo(() => {
+    return activeZoneDefs.map(({ zone, severity }) => {
+      const worldPoints = zone.points.map((pt) => {
+        const [x, y, z] = pt.pos;
+        return new THREE.Vector3(x * scale, groupY + y * scale, z * scale);
+      });
+
+      const centroid = new THREE.Vector3();
+      if (worldPoints.length > 0) {
+        worldPoints.forEach((p) => centroid.add(p));
+        centroid.multiplyScalar(1 / worldPoints.length);
+      }
+
+      return { zone, severity, worldPoints, centroid };
     });
-    arr.sort((a, b) => SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity]);
-    return arr;
-  }, [riskZones]);
+  }, [activeZoneDefs, scale, groupY]);
+
+  // раскладка подписей: перемещённые пользователем фиксируются, остальные разводятся
+  const zoneLayout = useMemo<ZoneLayout[]>(() => {
+    const shown: typeof zoneLayoutBase = [];
+    const hidden: typeof zoneLayoutBase = [];
+
+    zoneLayoutBase.forEach((item) => {
+      if (showStateMap.get(item.zone.id)) shown.push(item);
+      else hidden.push(item);
+    });
+
+    const placed: THREE.Vector3[] = [];
+    const layoutMap = new Map<string, THREE.Vector3>();
+
+    const auto: typeof zoneLayoutBase = [];
+
+    shown.forEach((item) => {
+      const userPos = userLabelPositions.get(item.zone.id);
+      if (userPos) {
+        layoutMap.set(item.zone.id, userPos);
+        placed.push(userPos);
+      } else {
+        auto.push(item);
+      }
+    });
+
+    auto.sort((a, b) => b.centroid.y - a.centroid.y);
+
+    auto.forEach(({ zone, centroid }) => {
+      const offsetX = centroid.x >= 0 ? 0.7 : -0.7;
+      const base = centroid.clone().add(new THREE.Vector3(offsetX, 0.12, 0));
+
+      let pos = base.clone();
+      let placedOk = false;
+
+      for (let i = 0; i < LABEL_SHIFT_ATTEMPTS; i++) {
+        let dy = 0;
+        if (i > 0) {
+          const k = Math.ceil(i / 2);
+          dy = i % 2 === 1 ? -k * LABEL_SHIFT_STEP : k * LABEL_SHIFT_STEP;
+        }
+        pos = base.clone().add(new THREE.Vector3(0, dy, 0));
+        const collides = placed.some(
+          (p) =>
+            Math.abs(p.x - pos.x) < LABEL_MIN_HORIZONTAL &&
+            Math.abs(p.y - pos.y) < LABEL_MIN_VERTICAL
+        );
+        if (!collides) {
+          placedOk = true;
+          break;
+        }
+      }
+
+      if (!placedOk) pos = base.clone();
+      placed.push(pos);
+      layoutMap.set(zone.id, pos);
+    });
+
+    hidden.forEach(({ zone, centroid }) => {
+      const userPos = userLabelPositions.get(zone.id);
+      if (userPos) {
+        layoutMap.set(zone.id, userPos);
+        return;
+      }
+      const offsetX = centroid.x >= 0 ? 0.7 : -0.7;
+      const pos = centroid.clone().add(new THREE.Vector3(offsetX, 0.12, 0));
+      layoutMap.set(zone.id, pos);
+    });
+
+    return zoneLayoutBase.map((item) => ({
+      ...item,
+      labelPos: layoutMap.get(item.zone.id) ?? item.centroid,
+    }));
+  }, [zoneLayoutBase, showStateMap, userLabelPositions]);
 
   return (
     <>
@@ -390,16 +631,21 @@ export const Scene = ({ modelScene }: { modelScene: Group }) => {
         <primitive object={clonedScene} />
       </group>
 
-      {activeZoneDefs.map(({ zone, severity }, idx) => (
-        <ZoneCallout
-          key={zone.id}
-          zone={zone}
-          severity={severity}
-          scale={scale}
-          groupY={groupY}
-          index={idx}
-        />
-      ))}
+      {zoneLayout.map(({ zone, severity, worldPoints, labelPos }) => {
+        const showLabel = showStateMap.get(zone.id) ?? false;
+        return (
+          <ZoneCallout
+            key={zone.id}
+            zone={zone}
+            severity={severity}
+            worldPoints={worldPoints}
+            labelPos={labelPos}
+            showLabel={showLabel}
+            onSelect={() => toggleZone(zone.id)}
+            onDrag={(pos) => handleLabelDrag(zone.id, pos)}
+          />
+        );
+      })}
 
       <ContactShadows
         position={[0, floorY, 0]}
