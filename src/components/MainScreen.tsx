@@ -28,11 +28,11 @@ const VW = typeof window !== 'undefined' ? window.innerWidth : 1920;
 const VH = typeof window !== 'undefined' ? window.innerHeight : 1080;
 const TOP_ALIGN_Y = VH * 0.20;
 
-// панель рисков: правый край на 0.35*VW — симметрично заметкам (левый край заметок 0.65*VW)
+// панель рисков: правый край на 0.30*VW — симметрично заметкам (левый край заметок 0.70*VW)
 // ширина панели 22rem, а 1rem = VW/1920*16px
 const DIAGNOSES_WIDTH_PX = 22 * (VW / 1920 * 16);
-const X_DIAGNOSES = VW * 0.35 - DIAGNOSES_WIDTH_PX;
-const X_NOTES = VW * 0.65;
+const X_DIAGNOSES = VW * 0.30 - DIAGNOSES_WIDTH_PX;
+const X_NOTES = VW * 0.70;
 
 const ALL_FACTORS: FactorDef[] = FACTOR_CATEGORIES.flatMap((c) => c.factors);
 

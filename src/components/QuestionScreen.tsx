@@ -36,10 +36,6 @@ export const QuestionScreen = () => {
   const selectedBlockIndex = selectedBlock
     ? QUESTION_BLOCKS.findIndex((b) => b.id === selectedBlock.id)
     : -1;
-  const nextBlock =
-    selectedBlockIndex >= 0 && selectedBlockIndex < QUESTION_BLOCKS.length - 1
-      ? QUESTION_BLOCKS[selectedBlockIndex + 1]
-      : null;
   const selectedBlockFilled = selectedBlock
     ? isBlockFilled(selectedBlock, answers)
     : false;
@@ -71,7 +67,10 @@ export const QuestionScreen = () => {
         {!selectedBlock ? (
           <div className={styles.choiceScreen}>
             <div className={styles.header}>
-              <h1 className={styles.title}>АНТРОСТАТУС</h1>
+              <div className={styles.titleRow}>
+                <h1 className={styles.title}>АНТРОСТАТУС</h1>
+                <span className={styles.buildBadge}>build 0.0.3</span>
+              </div>
               <p className={styles.subtitle}>
                 Выберите блок вопросов, чтобы оценить риски для здоровья
               </p>
@@ -187,28 +186,22 @@ export const QuestionScreen = () => {
             </div>
 
             <div className={styles.footer}>
-              <button
-                className={styles.resetBtn}
-                onClick={backToBlocks}
-              >
-                <ArrowLeft size="0.875rem" />
-                К БЛОКАМ
-              </button>
-              {selectedBlockFilled && nextBlock ? (
+              {selectedBlockFilled ? (
                 <button
                   className={styles.analyzeBtn}
-                  onClick={() => selectBlock(nextBlock.id)}
+                  onClick={backToBlocks}
                 >
                   ДАЛЕЕ →
                 </button>
-              ) : canAnalyze ? (
+              ) : (
                 <button
-                  className={styles.analyzeBtn}
-                  onClick={goToMain}
+                  className={styles.resetBtn}
+                  onClick={backToBlocks}
                 >
-                  АНАЛИЗ
+                  <ArrowLeft size="0.875rem" />
+                  К БЛОКАМ
                 </button>
-              ) : null}
+              )}
             </div>
           </div>
         )}

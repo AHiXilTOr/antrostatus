@@ -84,7 +84,6 @@ const ZoneCallout = ({
 
   if (worldPoints.length === 0) return null;
 
-  // переводим клиентские координаты в мировые на заданной плоскости
   const getWorldOnPlane = (clientX: number, clientY: number, plane: THREE.Plane) => {
     const rect = gl.domElement.getBoundingClientRect();
     const ndc = new THREE.Vector2(
@@ -102,7 +101,6 @@ const ZoneCallout = ({
     e.stopPropagation();
     e.preventDefault();
 
-    // плоскость, перпендикулярная взгляду камеры, через текущую подпись
     const camDir = new THREE.Vector3();
     camera.getWorldDirection(camDir);
     const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(camDir, labelPos);
@@ -114,7 +112,7 @@ const ZoneCallout = ({
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {
-      // старые браузеры / synthetic pointerId — не критично
+      // ignore
     }
   };
 
@@ -160,11 +158,11 @@ const ZoneCallout = ({
     pointerEvents: 'auto',
     cursor: isDragging ? 'grabbing' : 'grab',
     touchAction: 'none',
+    willChange: 'transform',
   };
 
   return (
     <group>
-      {/* маркеры — кликабельные. клик по любому шару переключает видимость подписи зоны */}
       {worldPoints.map((wp, i) => (
         <group
           key={`sphere-${i}`}
@@ -181,7 +179,6 @@ const ZoneCallout = ({
             document.body.style.cursor = 'auto';
           }}
         >
-          {/* SOLID */}
           <mesh>
             <sphereGeometry args={[0.045, 16, 16]} />
             <meshBasicMaterial color={color} />
@@ -195,7 +192,6 @@ const ZoneCallout = ({
               depthWrite={false}
             />
           </mesh>
-          {/* GHOST (сквозь тело) */}
           <mesh>
             <sphereGeometry args={[0.05, 16, 16]} />
             <meshBasicMaterial
@@ -216,7 +212,6 @@ const ZoneCallout = ({
               depthWrite={false}
             />
           </mesh>
-          {/* невидимая зона клика — крупнее видимого маркера, чтобы легче попадать пальцем */}
           <mesh>
             <sphereGeometry args={[0.16, 8, 8]} />
             <meshBasicMaterial transparent opacity={0} depthWrite={false} />
@@ -224,7 +219,6 @@ const ZoneCallout = ({
         </group>
       ))}
 
-      {/* линии + подпись — только когда showLabel */}
       {showLabel &&
         worldPoints.map((wp, i) => (
           <group key={`line-${i}`}>
@@ -246,7 +240,7 @@ const ZoneCallout = ({
           position={labelPos}
           center
           style={{ pointerEvents: 'auto' }}
-          zIndexRange={[100, 0]}
+          zIndexRange={[1000, 0]}
         >
           <div
             style={labelStyle}
@@ -266,14 +260,30 @@ const ZoneCallout = ({
 export const Scene = ({ modelScene }: { modelScene: Group }) => {
   const riskZones = useStore((s) => s.riskZones);
   const resolvedTheme = useStore((s) => s.resolvedTheme);
+  const size = useThree((s) => s.size);
+  const canvasReady = size.width > 0 && size.height > 0;
+  const sizeKey = `${Math.round(size.width)}x${Math.round(size.height)}`;
+
+  // монтируем Html-подписи не в первом же кадре, а через пару rAF после появления
+  // валидного размера канваса — иначе при синхронном монтировании Scene вместе с Canvas
+  // (переход с экрана вопросов, когда модель уже загружена) подпись может не появиться
+  const [labelsSettled, setLabelsSettled] = useState(false);
+  useEffect(() => {
+    if (!canvasReady || labelsSettled) return;
+    let raf2 = 0;
+    const raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => setLabelsSettled(true));
+    });
+    return () => {
+      cancelAnimationFrame(raf1);
+      cancelAnimationFrame(raf2);
+    };
+  }, [canvasReady, labelsSettled]);
 
   const clonedScene = useMemo(() => modelScene.clone(), [modelScene]);
   const materialsRef = useRef<THREE.Material[]>([]);
 
-  // userOverrides: zoneId -> хочет ли пользователь видеть подпись (true) или скрыть (false)
   const [userOverrides, setUserOverrides] = useState<Map<string, boolean>>(new Map());
-
-  // пользовательские позиции подписей (после перетаскивания)
   const [userLabelPositions, setUserLabelPositions] = useState<Map<string, THREE.Vector3>>(new Map());
 
   const activeZoneDefs = useMemo(() => {
@@ -286,7 +296,6 @@ export const Scene = ({ modelScene }: { modelScene: Group }) => {
     return arr;
   }, [riskZones]);
 
-  // топ-риск: одна зона с максимальной severity (первая среди максимальных)
   const topRiskId = useMemo(() => {
     if (activeZoneDefs.length === 0) return null;
     const maxSev = activeZoneDefs[0].severity;
@@ -294,14 +303,12 @@ export const Scene = ({ modelScene }: { modelScene: Group }) => {
     return top ? top.zone.id : null;
   }, [activeZoneDefs]);
 
-  // по умолчанию видна только подпись топ-риска
   const alwaysShowIds = useMemo(() => {
     const set = new Set<string>();
     if (topRiskId) set.add(topRiskId);
     return set;
   }, [topRiskId]);
 
-  // эффективное состояние видимости подписи для каждой активной зоны
   const showStateMap = useMemo(() => {
     const map = new Map<string, boolean>();
     riskZones.forEach((_, zoneId) => {
@@ -312,7 +319,6 @@ export const Scene = ({ modelScene }: { modelScene: Group }) => {
     return map;
   }, [riskZones, alwaysShowIds, userOverrides]);
 
-  // при смене рисков чистим override'ы и позиции для неактивных зон
   useEffect(() => {
     setUserOverrides((prev) => {
       let changed = false;
@@ -338,7 +344,6 @@ export const Scene = ({ modelScene }: { modelScene: Group }) => {
     });
   }, [riskZones]);
 
-  // тоггл видимости подписи зоны (клик по маркеру)
   const toggleZone = (zoneId: string) => {
     setUserOverrides((prev) => {
       const next = new Map(prev);
@@ -373,19 +378,18 @@ export const Scene = ({ modelScene }: { modelScene: Group }) => {
   const { scale, groupY, floorY } = useMemo(() => {
     clonedScene.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(clonedScene);
-    const size = new THREE.Vector3();
-    box.getSize(size);
+    const sizeV = new THREE.Vector3();
+    box.getSize(sizeV);
 
     const visibleHeight = 2 * CAMERA_Z * Math.tan(THREE.MathUtils.degToRad(CAMERA_FOV / 2));
     const targetHeight = visibleHeight * 0.9;
-    const scale = targetHeight / size.y;
+    const scale = targetHeight / sizeV.y;
     const floorY = -visibleHeight / 2 + 0.15;
     const groupY = floorY - box.min.y * scale;
 
     return { scale, groupY, floorY };
   }, [clonedScene]);
 
-  // создание материалов — побочный эффект (мутация clonedScene + dispose)
   useLayoutEffect(() => {
     clonedScene.updateMatrixWorld(true);
 
@@ -393,12 +397,9 @@ export const Scene = ({ modelScene }: { modelScene: Group }) => {
       const mesh = child as THREE.Mesh;
       if (!mesh.isMesh) return;
 
-      // обновляем мировую матрицу с учётом родительского group (scale + groupY)
       mesh.updateWorldMatrix(true, false);
       const inv = mesh.matrixWorld.clone().invert();
 
-      // переводим pos из пространства модели (0..1.8) в мировое,
-      // затем в локальное пространство меша
       const localPos = pointSources.map((s) => {
         const worldPos = new THREE.Vector3(
           s.pos[0] * scale,
@@ -494,7 +495,6 @@ export const Scene = ({ modelScene }: { modelScene: Group }) => {
     };
   }, [clonedScene, pointSources, scale, groupY]);
 
-  // тема + свечение активных точечных зон
   useLayoutEffect(() => {
     const isDark = resolvedTheme === 'dark';
     const baseColor = isDark ? MODEL_COLOR_DARK : MODEL_COLOR_LIGHT;
@@ -527,7 +527,6 @@ export const Scene = ({ modelScene }: { modelScene: Group }) => {
     });
   }, [riskZones, resolvedTheme, clonedScene, pointSources]);
 
-  // worldPoints + centroid для всех активных зон (без подписей)
   const zoneLayoutBase = useMemo(() => {
     return activeZoneDefs.map(({ zone, severity }) => {
       const worldPoints = zone.points.map((pt) => {
@@ -545,7 +544,6 @@ export const Scene = ({ modelScene }: { modelScene: Group }) => {
     });
   }, [activeZoneDefs, scale, groupY]);
 
-  // раскладка подписей: перемещённые пользователем фиксируются, остальные разводятся
   const zoneLayout = useMemo<ZoneLayout[]>(() => {
     const shown: typeof zoneLayoutBase = [];
     const hidden: typeof zoneLayoutBase = [];
@@ -631,21 +629,27 @@ export const Scene = ({ modelScene }: { modelScene: Group }) => {
         <primitive object={clonedScene} />
       </group>
 
-      {zoneLayout.map(({ zone, severity, worldPoints, labelPos }) => {
-        const showLabel = showStateMap.get(zone.id) ?? false;
-        return (
-          <ZoneCallout
-            key={zone.id}
-            zone={zone}
-            severity={severity}
-            worldPoints={worldPoints}
-            labelPos={labelPos}
-            showLabel={showLabel}
-            onSelect={() => toggleZone(zone.id)}
-            onDrag={(pos) => handleLabelDrag(zone.id, pos)}
-          />
-        );
-      })}
+      {/* подписи монтируем после того, как канвас отрисовал первые кадры —
+          иначе при синхронном маунте Scene+Canvas Html может не спроецироваться */}
+      {canvasReady && labelsSettled && (
+        <group key={sizeKey}>
+          {zoneLayout.map(({ zone, severity, worldPoints, labelPos }) => {
+            const showLabel = showStateMap.get(zone.id) ?? false;
+            return (
+              <ZoneCallout
+                key={zone.id}
+                zone={zone}
+                severity={severity}
+                worldPoints={worldPoints}
+                labelPos={labelPos}
+                showLabel={showLabel}
+                onSelect={() => toggleZone(zone.id)}
+                onDrag={(pos) => handleLabelDrag(zone.id, pos)}
+              />
+            );
+          })}
+        </group>
+      )}
 
       <ContactShadows
         position={[0, floorY, 0]}
