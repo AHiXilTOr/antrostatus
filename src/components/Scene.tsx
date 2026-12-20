@@ -1,7 +1,7 @@
 // src/components/Scene.tsx
 import { useMemo, useLayoutEffect, useRef } from 'react';
 import { Billboard, OrbitControls } from '@react-three/drei';
-import { useFrame, useThree } from '@react-three/fiber';
+import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { Group } from 'three';
 import { useStore } from '../store/useStore';
