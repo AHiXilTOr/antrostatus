@@ -17,22 +17,20 @@
 }
 
 .sheet {
-  /* плотный фон под текущую тему, без backdrop-filter — мыло на мобиле */
-  background: var(--bg-base-1);
-  border-top: 1px solid rgba(0, 0, 0, 0.1);
-  border-radius: 1.25rem 1.25rem 0 0;
-  box-shadow: 0 -0.5rem 2rem rgba(0, 0, 0, 0.18);
+  background: var(--glass-bg);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 0.0625rem solid var(--glass-border);
+  border-bottom: none;
+  border-radius: 1rem 1rem 0 0;
+  box-shadow: var(--glass-shadow);
   padding: 0.5rem 0 1rem;
   max-height: 85vh;
+  max-height: 85dvh;
   display: flex;
   flex-direction: column;
   animation: sheetIn 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
   color: var(--text-main);
-}
-
-:global([data-theme="dark"]) .sheet {
-  border-top-color: rgba(255, 255, 255, 0.1);
-  box-shadow: 0 -0.5rem 2rem rgba(0, 0, 0, 0.55);
 }
 
 @keyframes sheetIn {
@@ -56,12 +54,8 @@
   justify-content: space-between;
   gap: 0.5rem;
   padding: 0.25rem 1rem 0.75rem;
-  border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+  border-bottom: 0.0625rem solid var(--glass-border);
   flex-shrink: 0;
-}
-
-:global([data-theme="dark"]) .header {
-  border-bottom-color: rgba(255, 255, 255, 0.08);
 }
 
 .headerLeft {
@@ -79,7 +73,6 @@
   flex-shrink: 0;
 }
 
-/* янтарная пульсирующая точка — как panelStatusDot в десктопных панелях */
 .statusDot {
   width: 0.5rem;
   height: 0.5rem;
@@ -108,18 +101,17 @@
 
 .title {
   font-family: 'Share Tech Mono', monospace;
-  font-size: 0.9375rem;
+  font-size: 0.75rem;
   font-weight: 600;
-  letter-spacing: 1.5px;
+  letter-spacing: 1px;
   text-transform: uppercase;
-  color: var(--text-main);
+  color: var(--text-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   min-width: 0;
 }
 
-/* счётчик // N — как panelMeta в десктопных панелях */
 .meta {
   font-family: 'Share Tech Mono', monospace;
   font-size: 0.75rem;
@@ -147,11 +139,7 @@
 }
 
 .closeBtn:hover {
-  background: rgba(0, 0, 0, 0.06);
-}
-
-:global([data-theme="dark"]) .closeBtn:hover {
-  background: rgba(255, 255, 255, 0.1);
+  background: var(--glass-border);
 }
 
 .body {
@@ -167,4 +155,11 @@
   background: var(--text-muted);
   opacity: 0.4;
   border-radius: 0.25rem;
+}
+
+/* --- FALLBACK: без backdrop-filter --- */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .sheet {
+    background: var(--bg-base-1);
+  }
 }

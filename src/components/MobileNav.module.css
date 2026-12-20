@@ -9,8 +9,8 @@
   background: var(--glass-bg);
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
-  border-top: 1px solid var(--glass-border);
-  box-shadow: 0 -0.5rem 2rem rgba(0, 0, 0, 0.25);
+  border-top: 0.0625rem solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
   padding-bottom: env(safe-area-inset-bottom, 0);
 }
 
@@ -51,12 +51,12 @@
 }
 
 .item:hover {
-  background: rgba(255, 255, 255, 0.12);
+  background: var(--hud-amber-faint, rgba(255, 176, 0, 0.12));
 }
 
 .itemActive {
   color: var(--hud-amber, #ffb000);
-  background: rgba(255, 176, 0, 0.14);
+  background: var(--hud-amber-faint, rgba(255, 176, 0, 0.14));
 }
 
 .itemDisabled {
@@ -70,4 +70,11 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   max-width: 100%;
+}
+
+/* --- FALLBACK: без backdrop-filter --- */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .nav {
+    background: var(--bg-base-1);
+  }
 }

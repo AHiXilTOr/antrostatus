@@ -23,6 +23,7 @@
   position: relative;
   width: 100vw;
   height: 100vh;
+  height: 100dvh;
   overflow: hidden;
   font-family: 'Inter', sans-serif;
   color-scheme: light;
@@ -589,6 +590,7 @@
   left: 0;
   top: 0;
   height: 100vh;
+  height: 100dvh;
   width: 3.5rem;
   padding: 0.5rem 0.25rem;
   border-radius: 0;
@@ -833,44 +835,13 @@
   font-weight: 500;
 }
 
-/* === Мобильная адаптация === */
+/* === Мобильная адаптация: только размеры/позиции, цвета из основной темы === */
 @media (max-width: 640px) {
-  /* Фиксируем font-size вместо clamp — некоторые мобильные браузеры
-     нестабильно считают clamp с calc(100vw). 14px читаемее 12px. */
   :global(html) {
     font-size: 14px;
   }
 
-  /* Стекло на мобиле: плотнее и без blur.
-     Полупрозрачный --glass-bg + backdrop-filter на мобильном WebView
-     даёт "мыло" и смешивание цветов. Плотный фон читаем в обеих темах. */
-  .appContainer {
-    --glass-bg: rgba(255, 255, 255, 0.9);
-    --glass-border: rgba(0, 0, 0, 0.12);
-  }
-
-  .appContainer[data-theme="dark"] {
-    --glass-bg: rgba(18, 28, 38, 0.92);
-    --glass-border: rgba(110, 180, 220, 0.25);
-  }
-
-  .panelGlass,
-  .navPanel,
-  .reloadBtn,
-  .loaderOverlay {
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-  }
-
-  /* оверлей лоадера не должен быть слишком прозрачным без blur */
-  .loaderOverlay {
-    background: rgba(255, 255, 255, 0.92);
-  }
-  .appContainer[data-theme="dark"] .loaderOverlay {
-    background: rgba(10, 16, 22, 0.95);
-  }
-
-  /* --- Дисклеймер: левый верхний угол --- */
+  /* дисклеймер — левый верхний угол */
   .disclaimer {
     top: 0.75rem;
     left: 0.75rem;
@@ -880,109 +851,12 @@
     max-width: calc(100vw - 4.5rem);
   }
 
-  /* --- Кнопка перезагрузки модели: компактнее --- */
+  /* кнопка перезагрузки модели — компактнее */
   .reloadBtn {
     top: 0.75rem;
     right: 0.75rem;
     width: 2.5rem;
     height: 2.5rem;
-  }
-
-  /* --- Ячейки в шторке РИСКИ: контрастнее --- */
-  .factorCell {
-    opacity: 0.65;
-  }
-
-  .factorCellActive {
-    opacity: 1;
-    background: rgba(0, 0, 0, 0.08);
-  }
-
-  :global([data-theme="dark"]) .factorCellActive {
-    background: rgba(255, 255, 255, 0.12);
-  }
-
-  .factorCell svg {
-    width: 2rem;
-    height: 2rem;
-  }
-
-  .factorIndex {
-    opacity: 0.85;
-  }
-
-  /* --- Текст в шторке ЗАМЕТКИ: контрастнее --- */
-  .recZone {
-    font-size: 0.8125rem;
-    letter-spacing: 0.5px;
-  }
-
-  .recSeverity {
-    font-size: 0.75rem;
-  }
-
-  .recText {
-    color: var(--text-main);
-    opacity: 0.88;
-    font-size: 0.8125rem;
-    line-height: 1.5;
-  }
-
-  :global([data-theme="dark"]) .recText {
-    opacity: 0.92;
-  }
-
-  .recReasons {
-    color: var(--text-main);
-    opacity: 0.72;
-    font-size: 0.6875rem;
-    line-height: 1.4;
-    margin-top: 0.25rem;
-  }
-
-  :global([data-theme="dark"]) .recReasons {
-    opacity: 0.78;
-  }
-
-  .recItem {
-    background: rgba(0, 0, 0, 0.04);
-    padding: 0.5rem 0.625rem;
-  }
-
-  :global([data-theme="dark"]) .recItem {
-    background: rgba(255, 255, 255, 0.05);
-  }
-
-  .recItemActive {
-    background: rgba(255, 176, 0, 0.12);
-  }
-
-  :global([data-theme="dark"]) .recItemActive {
-    background: rgba(255, 176, 0, 0.16);
-  }
-
-  .recEmpty {
-    color: var(--text-main);
-    opacity: 0.7;
-  }
-
-  /* --- Кнопки-тумблеры в шторке РИСКИ --- */
-  .sheetToggle {
-    font-size: 0.75rem;
-    padding: 0.55rem 0.85rem;
-  }
-
-  .sheetToolbar {
-    margin-bottom: 0.75rem;
-  }
-
-  /* --- Заголовок панели --- */
-  .panelTitle {
-    font-size: 0.8125rem;
-  }
-
-  .panelMeta {
-    opacity: 0.9;
   }
 }
 
@@ -1021,4 +895,14 @@
   color: var(--hud-amber, #ffb000);
   border-color: var(--hud-amber, #ffb000);
   background: var(--hud-amber-faint, rgba(255, 176, 0, 0.14));
+}
+
+/* --- FALLBACK: браузеры без backdrop-filter (Firefox < 103, старые WebView) --- */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .panelGlass,
+  .navPanel,
+  .reloadBtn,
+  .loaderOverlay {
+    background: var(--bg-base-1);
+  }
 }
