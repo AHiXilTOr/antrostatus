@@ -1,5 +1,9 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600&family=Share+Tech+Mono&display=swap');
 
+html {
+  color-scheme: only light;
+}
+
 /* --- ГЛОБАЛЬНЫЙ СБРОС --- */
 :global(html), :global(body) {
   margin: 0;

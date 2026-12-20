@@ -573,7 +573,7 @@
 
 /* --- АДАПТИВ: МОБИЛКА --- */
 @media (max-width: 640px) {
-  .questionScreen { padding: 1.5rem 1rem 6rem 1rem; gap: 1.5rem; }
+  .questionScreen { padding: 1.5rem 1rem 6rem 1rem; gap: 1.5rem; padding-bottom: calc(6rem + env(safe-area-inset-bottom, 0px))}
   .title { font-size: 1.5rem; letter-spacing: 3px; }
   .choiceScreen { padding-top: 1rem; gap: 1.5rem; }
   .blockScreen { padding-top: 1rem; gap: 1rem; }
