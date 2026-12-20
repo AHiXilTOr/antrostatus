@@ -32,6 +32,104 @@ interface ZoneUniforms {
 
 const noRaycast = () => {};
 
+const NERVE_COLOR = '#ffb000';
+
+const buildNerveGeometry = (scale: number, groupY: number): THREE.BufferGeometry => {
+  const positions: number[] = [];
+  const v = (x: number, y: number, z: number) =>
+    new THREE.Vector3(x * scale, groupY + y * scale, z * scale);
+
+  const addCurve = (pts: THREE.Vector3[], samples = 8) => {
+    if (pts.length < 2) return;
+    const curve = new THREE.CatmullRomCurve3(pts);
+    const curvePts = curve.getPoints(samples);
+    for (let i = 0; i < curvePts.length - 1; i++) {
+      positions.push(curvePts[i].x, curvePts[i].y, curvePts[i].z);
+      positions.push(curvePts[i + 1].x, curvePts[i + 1].y, curvePts[i + 1].z);
+    }
+  };
+
+  const brain     = v(0, 1.70, -0.01);
+  const brainStem = v(0, 1.56, -0.03);
+  const spineTop  = v(0, 1.42, -0.06);
+  const spineMid  = v(0, 1.20, -0.06);
+  const spineLow  = v(0, 1.00, -0.06);
+  const pelvis    = v(0, 0.88, 0.0);
+
+  addCurve([brain, brainStem, spineTop, spineMid, spineLow, pelvis], 16);
+
+  addCurve([spineTop, v(0.06, 1.34, 0.05)], 4);
+  addCurve([spineTop, v(-0.08, 1.20, 0.035)], 6);
+  addCurve([spineMid, v(0.05, 1.15, 0.03)], 4);
+  addCurve([spineLow, v(0.0, 1.04, 0.03)], 4);
+  addCurve([spineMid, v(0.08, 1.12, -0.04)], 4);
+  addCurve([spineMid, v(-0.08, 1.12, -0.04)], 4);
+
+  const shoulderL = v(0.27, 1.36, -0.04);
+  const shoulderR = v(-0.27, 1.36, -0.04);
+  const elbowL    = v(0.38, 1.02, 0.02);
+  const elbowR    = v(-0.38, 1.02, 0.02);
+  const wristL    = v(0.45, 0.94, 0.05);
+  const wristR    = v(-0.45, 0.94, 0.05);
+  const fingerL   = v(0.51, 0.90, 0.09);
+  const fingerR   = v(-0.51, 0.90, 0.09);
+
+  addCurve([spineTop, v(0.14, 1.40, -0.05), shoulderL, elbowL, wristL, fingerL], 22);
+  addCurve([spineTop, v(-0.14, 1.40, -0.05), shoulderR, elbowR, wristR, fingerR], 22);
+
+  const hipL   = v(0.10, 0.86, 0.0);
+  const hipR   = v(-0.10, 0.86, 0.0);
+  const kneeL  = v(0.16, 0.48, 0.0);
+  const kneeR  = v(-0.16, 0.48, 0.0);
+  const ankleL = v(0.15, 0.14, 0.01);
+  const ankleR = v(-0.15, 0.14, 0.01);
+  const toeL   = v(0.13, 0.03, 0.10);
+  const toeR   = v(-0.13, 0.03, 0.10);
+
+  addCurve([pelvis, hipL, kneeL, ankleL, toeL], 22);
+  addCurve([pelvis, hipR, kneeR, ankleR, toeR], 22);
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  return geo;
+};
+
+const NerveOverlay = ({
+  visible,
+  scale,
+  groupY,
+}: {
+  visible: boolean;
+  scale: number;
+  groupY: number;
+}) => {
+  const materialRef = useRef<THREE.LineBasicMaterial>(null);
+
+  useFrame((state) => {
+    if (!materialRef.current || !visible) return;
+    const t = state.clock.elapsedTime;
+    materialRef.current.opacity = 0.55 + 0.2 * Math.sin(t * 2.5);
+  });
+
+  const geometry = useMemo(() => buildNerveGeometry(scale, groupY), [scale, groupY]);
+
+  if (!visible) return null;
+
+  return (
+    <lineSegments geometry={geometry} raycast={noRaycast}>
+      <lineBasicMaterial
+        ref={materialRef}
+        color={NERVE_COLOR}
+        transparent
+        opacity={0.7}
+        depthTest={false}
+        depthWrite={false}
+        linewidth={1}
+      />
+    </lineSegments>
+  );
+};
+
 const MarkerPoint = ({
   position,
   color,
@@ -68,24 +166,15 @@ const MarkerPoint = ({
         document.body.style.cursor = 'auto';
       }}
     >
-      {/* ядро */}
       <mesh raycast={noRaycast}>
         <sphereGeometry args={[0.045, 16, 16]} />
         <meshBasicMaterial color={color} />
       </mesh>
-
-      {/* мягкий ореол */}
       <mesh raycast={noRaycast}>
         <sphereGeometry args={[0.085, 16, 16]} />
-        <meshBasicMaterial
-          color={color}
-          transparent
-          opacity={0.18}
-          depthWrite={false}
-        />
+        <meshBasicMaterial color={color} transparent opacity={0.18} depthWrite={false} />
       </mesh>
 
-      {/* пульсирующее кольцо — только когда у зоны включена подпись */}
       {pulse && (
         <Billboard>
           <mesh ref={pulseRef} raycast={noRaycast}>
@@ -102,7 +191,6 @@ const MarkerPoint = ({
         </Billboard>
       )}
 
-      {/* x-ray ghost — видно сквозь тело */}
       <mesh raycast={noRaycast}>
         <sphereGeometry args={[0.055, 16, 16]} />
         <meshBasicMaterial
@@ -113,8 +201,6 @@ const MarkerPoint = ({
           depthWrite={false}
         />
       </mesh>
-
-      {/* невидимая зона клика */}
       <mesh>
         <sphereGeometry args={[0.15, 8, 8]} />
         <meshBasicMaterial transparent opacity={0} depthWrite={false} />
@@ -138,8 +224,7 @@ const ZoneMarkers = ({
 }) => {
   const color = SEVERITY_COLORS[risk.severity];
   if (worldPoints.length === 0) return null;
-
-  const pulse = visibility.get(zone.id) ?? false;
+  const pulse = visibility?.get(zone.id) ?? false;
 
   return (
     <group>
@@ -161,17 +246,36 @@ export const Scene = ({
   projectionRef,
   onToggleZone,
   visibility,
+  showNerves,
+  showMarkers,
 }: {
   modelScene: Group;
   projectionRef: React.MutableRefObject<ProjectionData>;
   onToggleZone: (zoneId: string) => void;
   visibility: Map<string, boolean>;
+  showNerves: boolean;
+  showMarkers: boolean;
 }) => {
   const riskZones = useStore((s) => s.riskZones);
   const resolvedTheme = useStore((s) => s.resolvedTheme);
 
   const clonedScene = useMemo(() => modelScene.clone(), [modelScene]);
   const materialsRef = useRef<THREE.Material[]>([]);
+  const loggedRef = useRef(false);
+
+  useLayoutEffect(() => {
+    if (loggedRef.current) return;
+    loggedRef.current = true;
+    const names: string[] = [];
+    clonedScene.traverse((child) => {
+      const mesh = child as THREE.Mesh;
+      if (mesh.isMesh) {
+        const mat = mesh.material as THREE.MeshStandardMaterial;
+        names.push(`${mesh.name || '(no name)'} :: ${mat?.name || '(no material)'}`);
+      }
+    });
+    console.log('[Scene] mesh list:', names);
+  }, [clonedScene]);
 
   const activeZoneDefs = useMemo(() => {
     const arr: { zone: BodyZone; risk: ZoneRisk }[] = [];
@@ -267,8 +371,15 @@ export const Scene = ({
         const n = pointSources.length;
 
         shader.vertexShader = shader.vertexShader
-          .replace('#include <common>', '#include <common>\nvarying vec3 vLocalPos;')
-          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLocalPos = position;');
+          .replace('#include <common>', '#include <common>\nvarying vec3 vLocalPos;\nvarying vec3 vWorldNormal;\nvarying vec3 vViewDir;')
+          .replace(
+            '#include <begin_vertex>',
+            `#include <begin_vertex>
+             vLocalPos = position;
+             vWorldNormal = normalize(mat3(modelMatrix) * normal);
+             vec4 worldPos = modelMatrix * vec4(position, 1.0);
+             vViewDir = normalize(cameraPosition - worldPos.xyz);`
+          );
 
         let glowCode = '';
         for (let i = 0; i < n; i++) {
@@ -287,6 +398,8 @@ export const Scene = ({
             '#include <common>',
             `#include <common>
              varying vec3 vLocalPos;
+             varying vec3 vWorldNormal;
+             varying vec3 vViewDir;
              uniform vec3 uPointPos[${n}];
              uniform float uPointRadius[${n}];
              uniform vec3 uPointColor[${n}];
@@ -297,6 +410,8 @@ export const Scene = ({
             `#include <emissivemap_fragment>
              vec3 zoneGlow = vec3(0.0);
              ${glowCode}
+             float fresnel = pow(1.0 - max(dot(normalize(vWorldNormal), normalize(vViewDir)), 0.0), 2.0);
+             zoneGlow += vec3(1.0, 0.7, 0.25) * fresnel * 0.15;
              totalEmissiveRadiance += zoneGlow * 1.35;`
           );
       };
@@ -325,7 +440,6 @@ export const Scene = ({
       if (!mesh.isMesh) return;
 
       const mat = mesh.material as THREE.MeshStandardMaterial;
-
       if (mat) {
         mat.color.set(baseColor);
         mat.metalness = matProps.metalness;
@@ -387,6 +501,8 @@ export const Scene = ({
     projectionRef.current = { width, height, zones: projected };
   });
 
+  const showNervesCombined = showNerves || (visibility?.get('nervous') ?? false);
+
   return (
     <>
       <ambientLight intensity={0.5} />
@@ -400,7 +516,7 @@ export const Scene = ({
         <primitive object={clonedScene} />
       </group>
 
-      {zoneWorldData.map(({ zone, risk, worldPoints }) => (
+      {showMarkers && zoneWorldData.map(({ zone, risk, worldPoints }) => (
         <ZoneMarkers
           key={zone.id}
           zone={zone}
@@ -410,6 +526,8 @@ export const Scene = ({
           onSelect={() => onToggleZone(zone.id)}
         />
       ))}
+
+      <NerveOverlay visible={showNervesCombined} scale={scale} groupY={groupY} />
 
       <OrbitControls
         enablePan={false}

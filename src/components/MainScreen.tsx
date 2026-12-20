@@ -5,7 +5,8 @@ import {
 } from 'react';
 import { Canvas } from '@react-three/fiber';
 import {
-  HelpCircle, Sun, Moon, Monitor, RefreshCw, Activity,
+  HelpCircle, Sun, Moon, Monitor, RefreshCw, Activity, Network,
+  CircleDot, CircleOff,
   type LucideIcon,
 } from 'lucide-react';
 import { useStore } from '../store/useStore';
@@ -200,6 +201,8 @@ export const MainScreen = () => {
 
   const [labelVisibility, setLabelVisibility] = useState<Map<string, boolean>>(new Map());
   const [labelPositions, setLabelPositions] = useState<Map<string, { x: number; y: number }>>(new Map());
+  const [showNerves, setShowNerves] = useState(false);
+  const [showMarkers, setShowMarkers] = useState(true);
 
   const topRiskId = activeZonesList[0]?.zone.id ?? null;
   const alwaysShowIds = useMemo(() => {
@@ -217,6 +220,10 @@ export const MainScreen = () => {
     });
     return map;
   }, [activeZonesList, alwaysShowIds, labelVisibility]);
+
+  // для LabelsOverlay: при выключенных маркерах скрываем и таблетки, и линии
+  const hiddenVisibility = useMemo(() => new Map<string, boolean>(), []);
+  const effectiveVisibility = showMarkers ? showStateMap : hiddenVisibility;
 
   useEffect(() => {
     setLabelVisibility((prev) => {
@@ -299,6 +306,14 @@ export const MainScreen = () => {
 
   const speedLabel = formatSpeed(speed);
 
+  const toggleBtnOnStyle: CSSProperties = {
+    background: 'var(--hud-amber-faint)',
+    boxShadow: '0 0 0.75rem var(--hud-amber-glow)',
+  };
+  const toggleBtnOffStyle: CSSProperties = {
+    opacity: 0.35,
+  };
+
   return (
     <>
       <div className={styles.canvasWrapper}>
@@ -312,6 +327,8 @@ export const MainScreen = () => {
                 projectionRef={projectionRef}
                 onToggleZone={toggleZoneVisibility}
                 visibility={showStateMap}
+                showNerves={showNerves}
+                showMarkers={showMarkers}
               />
             )}
           </Suspense>
@@ -320,13 +337,13 @@ export const MainScreen = () => {
 
       <LabelsOverlay
         zones={activeZonesList}
-        visibility={showStateMap}
+        visibility={effectiveVisibility}
         labelPositions={labelPositions}
         projectionRef={projectionRef}
         onLabelDragEnd={handleLabelDragEnd}
       />
 
-      {/* навигация: вопросы + тема */}
+      {/* навигация: вопросы + тема + точки + нервы */}
       <div className={`${styles.panelGlass} ${styles.navPanel}`} data-panel="true">
         <div className={styles.iconColumn}>
           <button
@@ -344,6 +361,30 @@ export const MainScreen = () => {
           >
             <ThemeIcon size="1.375rem" />
             <span className={styles.tooltip}>{themeTooltip}</span>
+          </button>
+          <button
+            className={styles.iconBtn}
+            onClick={() => setShowMarkers((v) => !v)}
+            aria-label={showMarkers ? 'Скрыть точки, подписи и линии' : 'Показать точки, подписи и линии'}
+            aria-pressed={showMarkers}
+            style={showMarkers ? toggleBtnOnStyle : toggleBtnOffStyle}
+          >
+            {showMarkers ? <CircleDot size="1.375rem" /> : <CircleOff size="1.375rem" />}
+            <span className={styles.tooltip}>
+              {showMarkers ? 'Скрыть точки и подписи' : 'Показать точки и подписи'}
+            </span>
+          </button>
+          <button
+            className={styles.iconBtn}
+            onClick={() => setShowNerves((v) => !v)}
+            aria-label={showNerves ? 'Скрыть нервную систему' : 'Показать нервную систему'}
+            aria-pressed={showNerves}
+            style={showNerves ? toggleBtnOnStyle : toggleBtnOffStyle}
+          >
+            <Network size="1.375rem" />
+            <span className={styles.tooltip}>
+              {showNerves ? 'Скрыть нервную систему' : 'Показать нервную систему'}
+            </span>
           </button>
         </div>
       </div>
@@ -432,7 +473,7 @@ export const MainScreen = () => {
                 )
                 .join('; ');
 
-              const isLabelShown = showStateMap.get(zone.id) ?? false;
+              const isLabelShown = showMarkers && (showStateMap.get(zone.id) ?? false);
 
               return (
                 <div
@@ -442,12 +483,22 @@ export const MainScreen = () => {
                   role="button"
                   tabIndex={0}
                   aria-pressed={isLabelShown}
-                  title={isLabelShown ? 'Скрыть подпись на модели' : 'Показать подпись на модели'}
-                  onClick={() => toggleZoneVisibility(zone.id)}
+                  title={
+                    !showMarkers
+                      ? 'Сначала включите точки на модели'
+                      : isLabelShown
+                        ? 'Скрыть подпись на модели'
+                        : 'Показать подпись на модели'
+                  }
+                  onClick={() => {
+                    if (!showMarkers) return;
+                    toggleZoneVisibility(zone.id);
+                  }}
                   onPointerDown={(e) => e.stopPropagation()}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault();
+                      if (!showMarkers) return;
                       toggleZoneVisibility(zone.id);
                     }
                   }}

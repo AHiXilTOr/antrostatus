@@ -23,3 +23,7 @@ dist-ssr
 *.sln
 *.sw?
 .vercel
+
+# Временные артефакты анализа модели
+/anatomy.txt
+/scripts/

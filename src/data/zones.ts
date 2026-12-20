@@ -62,6 +62,7 @@ const p = (x: number, y: number, z: number, radius: number): ZonePoint => ({
   radius,
 });
 
+// Prey-палитра
 export const SEVERITY_COLORS: Record<Severity, string> = {
   low: '#8a7a5c',
   medium: '#ffb000',
@@ -74,46 +75,49 @@ export const SEVERITY_RANK: Record<Severity, number> = {
   high: 3,
 };
 
-// Вес правила для расчёта процента запущенности зоны
 export const SEVERITY_WEIGHT: Record<Severity, number> = {
   low: 5,
   medium: 15,
   high: 30,
 };
 
-// Пороги перехода процента в цветовую категорию
 export const SEVERITY_THRESHOLDS = {
   medium: 30,
   high: 65,
 } as const;
 
 // --- Зоны тела (24) ---
+// Координаты измерены по реальной геометрии human-skeleton.glb:
+//   верх головы (0, 1.80, -0.03), нос (0, 1.66, 0.095), ухо (±0.09, 1.68, -0.048)
+//   плечо (±0.27, 1.36, -0.04), локоть (±0.42, 1.00, 0.02),
+//   запястье (±0.46, 0.93, 0.05), кончики пальцев (±0.53, 0.90, 0.10),
+//   колено (±0.19, 0.45, -0.06), лодыжка (±0.18, 0.05, 0.015),
+//   носок (±0.13, 0.02, 0.15), пятка (±0.14, 0.04, -0.13), подошва y=0.
 const ZONES_RAW: BodyZone[] = [
-  { id: 'brain',    label: 'Мозг',            points: [p(0.0, 1.65, 0.0, 0.11), p(0.0, 1.54, 0.0, 0.07)] },
-  { id: 'eyes',     label: 'Глаза',           points: [p(0.04, 1.72, 0.075, 0.06), p(-0.04, 1.72, 0.075, 0.06)] },
-  { id: 'teeth',    label: 'Зубы',            points: [p(0.0, 1.625, 0.07, 0.06)] },
-  { id: 'skin',     label: 'Кожа',            points: [p(0.28, 1.34, 0.02, 0.13)] },
-  { id: 'hormonal', label: 'Гормональная',    points: [p(0.0, 1.48, 0.025, 0.08)] },
-  { id: 'chest',    label: 'Сердце',          points: [p(0.07, 1.37, 0.06, 0.16)] },
-  { id: 'lungs',    label: 'Лёгкие',          points: [p(0.115, 1.39, 0.015, 0.14), p(-0.115, 1.39, 0.015, 0.14)] },
-  { id: 'liver',    label: 'Печень',          points: [p(-0.09, 1.19, 0.035, 0.14)] },
-  { id: 'stomach',  label: 'Желудок',         points: [p(0.045, 1.14, 0.03, 0.12)] },
-  { id: 'pancreas', label: 'Поджелудочная',   points: [p(0.0, 1.10, -0.015, 0.11)] },
-  { id: 'intestine',label: 'Кишечник',        points: [p(0.0, 1.04, 0.04, 0.15)] },
-  { id: 'kidneys',  label: 'Почки',           points: [p(0.09, 1.10, -0.035, 0.12), p(-0.09, 1.10, -0.035, 0.12)] },
-  { id: 'bladder',  label: 'Мочевой пузырь',  points: [p(0.0, 0.97, 0.04, 0.11)] },
-  { id: 'spine',    label: 'Позвоночник',     points: [p(0.0, 1.41, -0.045, 0.11), p(0.0, 1.20, -0.045, 0.11), p(0.0, 1.00, -0.045, 0.11)] },
-  { id: 'joints',   label: 'Суставы',         points: [p(0.30, 1.11, 0.02, 0.11), p(-0.30, 1.11, 0.02, 0.11), p(0.40, 0.91, 0.04, 0.10), p(-0.40, 0.91, 0.04, 0.10)] },
-  { id: 'knees',    label: 'Колени',          points: [p(0.125, 0.54, 0.04, 0.13), p(-0.125, 0.54, 0.04, 0.13)] },
-  { id: 'vessels',  label: 'Сосудистая система', points: [p(0.24, 1.41, 0.02, 0.13)] },
-  // Новые зоны
-  { id: 'ent',      label: 'ЛОР-органы',      points: [p(0.0, 1.58, 0.05, 0.07), p(0.0, 1.48, 0.02, 0.06)] },
-  { id: 'nervous',  label: 'Нервная система', points: [p(0.0, 1.62, -0.06, 0.08), p(0.0, 1.50, -0.07, 0.08)] },
-  { id: 'immune',   label: 'Иммунная система',points: [p(0.0, 1.36, 0.05, 0.08), p(0.06, 1.50, 0.02, 0.06)] },
-  { id: 'blood',    label: 'Кровь',           points: [p(0.22, 1.12, 0.04, 0.07), p(-0.22, 1.12, 0.04, 0.07)] },
-  { id: 'neck',     label: 'Шея и плечи',     points: [p(0.13, 1.42, 0.0, 0.08), p(-0.13, 1.42, 0.0, 0.08)] },
-  { id: 'wrists',   label: 'Кисти и запястья',points: [p(0.45, 0.80, 0.04, 0.06), p(-0.45, 0.80, 0.04, 0.06)] },
-  { id: 'feet',     label: 'Стопы и голеностоп', points: [p(0.13, 0.10, 0.04, 0.08), p(-0.13, 0.10, 0.04, 0.08)] },
+  { id: 'brain',    label: 'Мозг',            points: [p(0.0, 1.70, 0.0, 0.10), p(0.0, 1.58, -0.02, 0.07)] },
+  { id: 'eyes',     label: 'Глаза',           points: [p(0.035, 1.69, 0.075, 0.04), p(-0.035, 1.69, 0.075, 0.04)] },
+  { id: 'teeth',    label: 'Зубы',            points: [p(0.0, 1.60, 0.065, 0.055)] },
+  { id: 'skin',     label: 'Кожа',            points: [p(0.27, 1.36, 0.0, 0.12)] },
+  { id: 'hormonal', label: 'Гормональная',    points: [p(0.0, 1.48, 0.03, 0.08)] },
+  { id: 'chest',    label: 'Сердце',          points: [p(0.06, 1.34, 0.05, 0.14)] },
+  { id: 'lungs',    label: 'Лёгкие',          points: [p(0.12, 1.35, 0.02, 0.13), p(-0.12, 1.35, 0.02, 0.13)] },
+  { id: 'liver',    label: 'Печень',          points: [p(-0.08, 1.20, 0.035, 0.13)] },
+  { id: 'stomach',  label: 'Желудок',         points: [p(0.05, 1.15, 0.03, 0.11)] },
+  { id: 'pancreas', label: 'Поджелудочная',   points: [p(0.0, 1.10, -0.02, 0.10)] },
+  { id: 'intestine',label: 'Кишечник',        points: [p(0.0, 1.04, 0.03, 0.14)] },
+  { id: 'kidneys',  label: 'Почки',           points: [p(0.08, 1.12, -0.04, 0.11), p(-0.08, 1.12, -0.04, 0.11)] },
+  { id: 'bladder',  label: 'Мочевой пузырь',  points: [p(0.0, 0.95, 0.03, 0.10)] },
+  { id: 'spine',    label: 'Позвоночник',     points: [p(0.0, 1.35, -0.08, 0.10), p(0.0, 1.15, -0.08, 0.10), p(0.0, 0.95, -0.08, 0.10)] },
+  { id: 'joints',   label: 'Суставы',         points: [p(0.42, 1.00, 0.02, 0.10), p(-0.42, 1.00, 0.02, 0.10), p(0.46, 0.93, 0.05, 0.09), p(-0.46, 0.93, 0.05, 0.09)] },
+  { id: 'knees',    label: 'Колени',          points: [p(0.17, 0.47, 0.0, 0.12), p(-0.17, 0.47, 0.0, 0.12)] },
+  { id: 'vessels',  label: 'Сосудистая система', points: [p(0.27, 1.36, 0.0, 0.12)] },
+  { id: 'ent',      label: 'ЛОР-органы',      points: [p(0.0, 1.62, 0.05, 0.07), p(0.0, 1.54, 0.03, 0.06)] },
+  { id: 'nervous',  label: 'Нервная система', points: [p(0.0, 1.62, -0.08, 0.08), p(0.0, 1.50, -0.08, 0.08)] },
+  { id: 'immune',   label: 'Иммунная система',points: [p(0.0, 1.38, 0.04, 0.08), p(0.08, 1.50, 0.02, 0.06)] },
+  { id: 'blood',    label: 'Кровь',           points: [p(0.30, 1.10, 0.02, 0.07), p(-0.30, 1.10, 0.02, 0.07)] },
+  { id: 'neck',     label: 'Шея и плечи',     points: [p(0.15, 1.45, 0.0, 0.08), p(-0.15, 1.45, 0.0, 0.08)] },
+  { id: 'wrists',   label: 'Кисти и запястья',points: [p(0.48, 0.88, 0.06, 0.07), p(-0.48, 0.88, 0.06, 0.07)] },
+  { id: 'feet',     label: 'Стопы и голеностоп', points: [p(0.15, 0.06, 0.03, 0.08), p(-0.15, 0.06, 0.03, 0.08)] },
 ];
 
 export const ZONE_MAP: Record<string, BodyZone> = Object.fromEntries(
@@ -122,7 +126,7 @@ export const ZONE_MAP: Record<string, BodyZone> = Object.fromEntries(
 
 export const ALL_ZONES = ZONES_RAW;
 
-// --- Факторы риска (23) — переименованы в понятные причины ---
+// --- Факторы риска (23) ---
 export const FACTOR_CATEGORIES: FactorCategoryDef[] = [
   {
     id: 'risks',
@@ -156,15 +160,12 @@ export const FACTOR_CATEGORIES: FactorCategoryDef[] = [
   },
 ];
 
-// --- Правила (И-логика) с весами для процентов ---
 export const RISK_RULES: RiskRule[] = [
-  // Лёгкие
   { factors: ['smoking'], zone: 'lungs', severity: 'medium' },
   { factors: ['smoking', 'overweight'], zone: 'lungs', severity: 'high' },
   { factors: ['vaping'], zone: 'lungs', severity: 'low' },
   { factors: ['vaping', 'smoking'], zone: 'lungs', severity: 'high' },
 
-  // Сердце
   { factors: ['smoking', 'overweight'], zone: 'chest', severity: 'high' },
   { factors: ['smoking', 'stress'], zone: 'chest', severity: 'high' },
   { factors: ['smoking', 'hypertension'], zone: 'chest', severity: 'high' },
@@ -197,19 +198,16 @@ export const RISK_RULES: RiskRule[] = [
   { factors: ['salt', 'red_meat'], zone: 'chest', severity: 'medium' },
   { factors: ['salt', 'processed_food'], zone: 'chest', severity: 'high' },
 
-  // Печень
   { factors: ['smoking', 'alcohol'], zone: 'liver', severity: 'high' },
   { factors: ['alcohol'], zone: 'liver', severity: 'medium' },
   { factors: ['alcohol', 'overweight'], zone: 'liver', severity: 'high' },
   { factors: ['alcohol', 'drugs'], zone: 'liver', severity: 'high' },
   { factors: ['drugs'], zone: 'liver', severity: 'medium' },
 
-  // Желудок
   { factors: ['smoking', 'alcohol'], zone: 'stomach', severity: 'medium' },
   { factors: ['drugs'], zone: 'stomach', severity: 'low' },
   { factors: ['red_meat', 'processed_food'], zone: 'stomach', severity: 'high' },
 
-  // Поджелудочная
   { factors: ['alcohol', 'overweight'], zone: 'pancreas', severity: 'high' },
   { factors: ['alcohol', 'sugar'], zone: 'pancreas', severity: 'high' },
   { factors: ['overweight', 'sugar'], zone: 'pancreas', severity: 'high' },
@@ -219,13 +217,11 @@ export const RISK_RULES: RiskRule[] = [
   { factors: ['sugar', 'fast_food'], zone: 'pancreas', severity: 'high' },
   { factors: ['processed_food', 'sugar'], zone: 'pancreas', severity: 'high' },
 
-  // Кишечник
   { factors: ['overweight', 'processed_food'], zone: 'intestine', severity: 'medium' },
   { factors: ['sedentary', 'low_fiber'], zone: 'intestine', severity: 'medium' },
   { factors: ['red_meat', 'low_fiber'], zone: 'intestine', severity: 'high' },
   { factors: ['processed_food', 'low_fiber'], zone: 'intestine', severity: 'high' },
 
-  // Почки
   { factors: ['alcohol', 'dehydration'], zone: 'kidneys', severity: 'high' },
   { factors: ['hypertension', 'salt'], zone: 'kidneys', severity: 'high' },
   { factors: ['hypertension', 'diabetes_type2'], zone: 'kidneys', severity: 'high' },
@@ -235,7 +231,6 @@ export const RISK_RULES: RiskRule[] = [
   { factors: ['salt', 'processed_food'], zone: 'kidneys', severity: 'high' },
   { factors: ['dehydration'], zone: 'kidneys', severity: 'medium' },
 
-  // Мочевой пузырь
   { factors: ['alcohol', 'dehydration'], zone: 'bladder', severity: 'high' },
   { factors: ['alcohol', 'caffeine'], zone: 'bladder', severity: 'medium' },
   { factors: ['sugar', 'dehydration'], zone: 'bladder', severity: 'medium' },
@@ -243,34 +238,28 @@ export const RISK_RULES: RiskRule[] = [
   { factors: ['dehydration'], zone: 'bladder', severity: 'low' },
   { factors: ['dehydration', 'screen_time'], zone: 'bladder', severity: 'medium' },
 
-  // Позвоночник
   { factors: ['overweight', 'sedentary'], zone: 'spine', severity: 'medium' },
   { factors: ['sedentary'], zone: 'spine', severity: 'low' },
   { factors: ['sedentary', 'low_sun'], zone: 'spine', severity: 'medium' },
 
-  // Суставы
   { factors: ['sedentary'], zone: 'joints', severity: 'low' },
   { factors: ['overweight'], zone: 'joints', severity: 'medium' },
   { factors: ['low_sun', 'sedentary'], zone: 'joints', severity: 'medium' },
   { factors: ['overweight', 'sedentary'], zone: 'joints', severity: 'medium' },
 
-  // Колени
   { factors: ['overweight'], zone: 'knees', severity: 'medium' },
   { factors: ['overweight', 'fast_food'], zone: 'knees', severity: 'high' },
   { factors: ['overweight', 'low_sun'], zone: 'knees', severity: 'medium' },
   { factors: ['sedentary'], zone: 'knees', severity: 'low' },
 
-  // Сосудистая система
   { factors: ['smoking', 'alcohol', 'overweight'], zone: 'vessels', severity: 'high' },
   { factors: ['smoking', 'hypertension', 'high_cholesterol'], zone: 'vessels', severity: 'high' },
   { factors: ['alcohol', 'smoking', 'diabetes_type2'], zone: 'vessels', severity: 'high' },
   { factors: ['alcohol', 'smoking', 'stress'], zone: 'vessels', severity: 'medium' },
 
-  // Глаза
   { factors: ['screen_time'], zone: 'eyes', severity: 'low' },
   { factors: ['dehydration', 'screen_time'], zone: 'eyes', severity: 'medium' },
 
-  // Зубы
   { factors: ['smoking'], zone: 'teeth', severity: 'medium' },
   { factors: ['sugar'], zone: 'teeth', severity: 'medium' },
   { factors: ['smoking', 'sugar'], zone: 'teeth', severity: 'high' },
@@ -280,7 +269,6 @@ export const RISK_RULES: RiskRule[] = [
   { factors: ['sugar', 'processed_food'], zone: 'teeth', severity: 'high' },
   { factors: ['sugar', 'fast_food'], zone: 'teeth', severity: 'medium' },
 
-  // Кожа
   { factors: ['smoking'], zone: 'skin', severity: 'medium' },
   { factors: ['low_sun'], zone: 'skin', severity: 'medium' },
   { factors: ['dehydration'], zone: 'skin', severity: 'medium' },
@@ -289,7 +277,6 @@ export const RISK_RULES: RiskRule[] = [
   { factors: ['stress', 'sleep'], zone: 'skin', severity: 'medium' },
   { factors: ['sugar', 'processed_food'], zone: 'skin', severity: 'medium' },
 
-  // Мозг (бывшая «Голова») — старые правила + новые
   { factors: ['drugs', 'stress'], zone: 'brain', severity: 'medium' },
   { factors: ['drugs', 'sleep'], zone: 'brain', severity: 'medium' },
   { factors: ['caffeine', 'sleep'], zone: 'brain', severity: 'medium' },
@@ -305,7 +292,6 @@ export const RISK_RULES: RiskRule[] = [
   { factors: ['caffeine'], zone: 'brain', severity: 'low' },
   { factors: ['energy_drinks'], zone: 'brain', severity: 'low' },
 
-  // Гормональная (бывшая «Щитовидная») — старые правила + новые
   { factors: ['thyroid_disorder'], zone: 'hormonal', severity: 'medium' },
   { factors: ['stress', 'thyroid_disorder'], zone: 'hormonal', severity: 'high' },
   { factors: ['sleep', 'thyroid_disorder'], zone: 'hormonal', severity: 'high' },
@@ -314,13 +300,11 @@ export const RISK_RULES: RiskRule[] = [
   { factors: ['sleep'], zone: 'hormonal', severity: 'medium' },
   { factors: ['overweight'], zone: 'hormonal', severity: 'medium' },
 
-  // ЛОР-органы (новая)
   { factors: ['smoking'], zone: 'ent', severity: 'medium' },
   { factors: ['alcohol'], zone: 'ent', severity: 'medium' },
   { factors: ['vaping'], zone: 'ent', severity: 'low' },
   { factors: ['smoking', 'alcohol'], zone: 'ent', severity: 'high' },
 
-  // Нервная система (новая)
   { factors: ['stress'], zone: 'nervous', severity: 'medium' },
   { factors: ['sleep'], zone: 'nervous', severity: 'medium' },
   { factors: ['caffeine'], zone: 'nervous', severity: 'low' },
@@ -328,7 +312,6 @@ export const RISK_RULES: RiskRule[] = [
   { factors: ['alcohol'], zone: 'nervous', severity: 'low' },
   { factors: ['stress', 'sleep'], zone: 'nervous', severity: 'high' },
 
-  // Иммунная система (новая)
   { factors: ['stress'], zone: 'immune', severity: 'medium' },
   { factors: ['sleep'], zone: 'immune', severity: 'medium' },
   { factors: ['low_fiber'], zone: 'immune', severity: 'medium' },
@@ -336,7 +319,6 @@ export const RISK_RULES: RiskRule[] = [
   { factors: ['sedentary'], zone: 'immune', severity: 'low' },
   { factors: ['stress', 'sleep'], zone: 'immune', severity: 'high' },
 
-  // Кровь (новая)
   { factors: ['alcohol'], zone: 'blood', severity: 'medium' },
   { factors: ['smoking'], zone: 'blood', severity: 'medium' },
   { factors: ['fast_food'], zone: 'blood', severity: 'medium' },
@@ -344,22 +326,18 @@ export const RISK_RULES: RiskRule[] = [
   { factors: ['sedentary'], zone: 'blood', severity: 'low' },
   { factors: ['smoking', 'alcohol'], zone: 'blood', severity: 'high' },
 
-  // Шея и плечи (новая)
   { factors: ['screen_time'], zone: 'neck', severity: 'medium' },
   { factors: ['sedentary'], zone: 'neck', severity: 'medium' },
   { factors: ['screen_time', 'sedentary'], zone: 'neck', severity: 'high' },
 
-  // Кисти и запястья (новая)
   { factors: ['screen_time'], zone: 'wrists', severity: 'medium' },
   { factors: ['sedentary'], zone: 'wrists', severity: 'low' },
 
-  // Стопы и голеностоп (новая)
   { factors: ['overweight'], zone: 'feet', severity: 'medium' },
   { factors: ['sedentary'], zone: 'feet', severity: 'medium' },
   { factors: ['overweight', 'sedentary'], zone: 'feet', severity: 'high' },
 ];
 
-// индекс правил по фактору
 const RULES_BY_FACTOR: Map<string, RiskRule[]> = (() => {
   const map = new Map<string, RiskRule[]>();
   for (const rule of RISK_RULES) {
@@ -372,7 +350,6 @@ const RULES_BY_FACTOR: Map<string, RiskRule[]> = (() => {
   return map;
 })();
 
-// суммарный вес всех возможных правил по каждой зоне
 const TOTAL_WEIGHT_BY_ZONE: Map<string, number> = (() => {
   const map = new Map<string, number>();
   for (const rule of RISK_RULES) {
