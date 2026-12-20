@@ -63,9 +63,9 @@ const p = (x: number, y: number, z: number, radius: number): ZonePoint => ({
 });
 
 export const SEVERITY_COLORS: Record<Severity, string> = {
-  low: '#6b7280',
-  medium: '#fbbf24',
-  high: '#ef4444',
+  low: '#8a7a5c',
+  medium: '#ffb000',
+  high: '#ff4d2e',
 };
 
 export const SEVERITY_RANK: Record<Severity, number> = {

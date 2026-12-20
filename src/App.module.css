@@ -7,7 +7,7 @@
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background-color: #0a0f14;
+  background-color: #080a08;
 }
 
 :global(*) {
@@ -18,7 +18,7 @@
   font-size: calc(100vw / 1920 * 18);
 }
 
-/* --- КОРНЕВОЙ КОНТЕЙНЕР + ПАЛИТРА (LIGHT) --- */
+/* --- КОРНЕВОЙ КОНТЕЙНЕР + ПАЛИТРА (LIGHT — тёплая «пергаментная») --- */
 .appContainer {
   position: relative;
   width: 100vw;
@@ -27,67 +27,89 @@
   font-family: 'Inter', sans-serif;
   color-scheme: light;
 
-  --text-main: #2c3e50;
-  --text-muted: #7f8c8d;
-  --accent-red: #e74c3c;
-  --accent-yellow: #f39c12;
-  --accent-cyan: #00a8c6;
+  --text-main: #2e2418;
+  --text-muted: #7d6b52;
+  --accent-red: #c0392b;
+  --accent-yellow: #d68a00;
+  --accent-amber: #a86100;
+  --accent-cyan: var(--accent-amber);
 
-  --active-bg: #2c3e50;
-  --active-contrast: #ffffff;
+  --active-bg: #2e2418;
+  --active-contrast: #2e2418;
 
-  --glass-bg: rgba(255, 255, 255, 0.45);
-  --glass-border: rgba(255, 255, 255, 0.7);
-  --glass-shadow: 0 0.5rem 2rem rgba(0, 0, 0, 0.06);
+  --glass-bg: rgba(255, 250, 238, 0.55);
+  --glass-border: rgba(255, 250, 235, 0.85);
+  --glass-shadow: 0 0.5rem 2rem rgba(60, 40, 10, 0.12);
 
-  --tooltip-bg: rgba(30, 40, 50, 0.92);
+  --tooltip-bg: rgba(45, 33, 20, 0.95);
 
-  --bg-base-1: #e6edf3;
-  --bg-base-2: #cdd9e4;
-  --bg-glow: rgba(255, 255, 255, 0.55);
-  --grid-color: rgba(44, 62, 80, 0.04);
-  --scanline-color: rgba(44, 62, 80, 0.018);
+  --bg-base-1: #efe6d5;
+  --bg-base-2: #d8cbb4;
+  --bg-glow: rgba(255, 246, 225, 0.6);
+  --grid-color: rgba(90, 64, 20, 0.05);
+  --scanline-color: rgba(90, 64, 20, 0.035);
+  --vignette: rgba(60, 40, 10, 0.12);
 
-  --wash-1: rgba(120, 165, 205, 0.26);
-  --wash-2: rgba(200, 180, 215, 0.20);
-  --wash-3: rgba(140, 200, 215, 0.24);
-  --wash-4: rgba(255, 255, 255, 0.55);
-  --wash-5: rgba(85, 125, 165, 0.16);
+  --wash-1: rgba(230, 180, 100, 0.28);
+  --wash-2: rgba(200, 140, 80, 0.18);
+  --wash-3: rgba(240, 200, 140, 0.26);
+  --wash-4: rgba(255, 250, 235, 0.6);
+  --wash-5: rgba(160, 100, 40, 0.14);
+
+  --hud-amber: var(--accent-amber);
+  --hud-amber-dim: rgba(168, 97, 0, 0.45);
+  --hud-amber-faint: rgba(168, 97, 0, 0.08);
+  --hud-amber-glow: rgba(168, 97, 0, 0.20);
+  --hud-line: rgba(168, 97, 0, 0.32);
+  --hud-line-strong: rgba(168, 97, 0, 0.58);
+  --hud-panel-glow: rgba(168, 97, 0, 0.10);
+  --hud-panel-inner: rgba(168, 97, 0, 0.05);
 
   background: var(--bg-base-1);
   color: var(--text-main);
 }
 
-/* --- ПАЛИТРА (DARK) --- */
+/* --- ПАЛИТРА (DARK — Prey: тёплый чёрно-зелёный + янтарь) --- */
 .appContainer[data-theme="dark"] {
   color-scheme: dark;
 
-  --text-main: #d6e4f0;
-  --text-muted: #6b7f93;
-  --accent-red: #ff6b5e;
+  --text-main: #e8dcc0;
+  --text-muted: #8d8068;
+  --accent-red: #ff5a3c;
   --accent-yellow: #ffb347;
-  --accent-cyan: #2ee6ff;
+  --accent-amber: #ffb000;
+  --accent-cyan: var(--accent-amber);
 
-  --active-bg: #d6e4f0;
-  --active-contrast: #0a0f14;
+  --active-bg: #e8dcc0;
+  --active-contrast: #14100a;
 
-  --glass-bg: rgba(18, 28, 38, 0.55);
-  --glass-border: rgba(110, 180, 220, 0.18);
-  --glass-shadow: 0 0.5rem 2rem rgba(0, 0, 0, 0.45);
+  --glass-bg: rgba(18, 16, 10, 0.62);
+  --glass-border: rgba(255, 176, 0, 0.16);
+  --glass-shadow: 0 0.5rem 2rem rgba(0, 0, 0, 0.5);
 
-  --tooltip-bg: rgba(220, 240, 255, 0.95);
+  --tooltip-bg: rgba(255, 220, 150, 0.95);
 
-  --bg-base-1: #0a1016;
-  --bg-base-2: #05090d;
-  --bg-glow: rgba(0, 160, 220, 0.07);
-  --grid-color: rgba(0, 200, 255, 0.06);
-  --scanline-color: rgba(0, 200, 255, 0.022);
+  --bg-base-1: #0b0e0c;
+  --bg-base-2: #040605;
+  --bg-glow: rgba(255, 176, 0, 0.05);
+  --grid-color: rgba(255, 176, 0, 0.05);
+  --scanline-color: rgba(255, 176, 0, 0.028);
+  --vignette: rgba(0, 0, 0, 0.62);
 
-  --wash-1: rgba(0, 140, 200, 0.14);
-  --wash-2: rgba(120, 60, 200, 0.10);
-  --wash-3: rgba(0, 200, 220, 0.10);
-  --wash-4: rgba(120, 200, 255, 0.07);
-  --wash-5: rgba(0, 80, 140, 0.16);
+  --wash-1: rgba(255, 150, 40, 0.10);
+  --wash-2: rgba(180, 100, 30, 0.08);
+  --wash-3: rgba(255, 190, 90, 0.08);
+  --wash-4: rgba(255, 210, 140, 0.05);
+  --wash-5: rgba(90, 50, 10, 0.14);
+
+  --hud-amber: var(--accent-amber);
+  --hud-amber-dim: rgba(255, 176, 0, 0.42);
+  --hud-amber-faint: rgba(255, 176, 0, 0.07);
+  --hud-amber-glow: rgba(255, 176, 0, 0.28);
+  --hud-line: rgba(255, 176, 0, 0.26);
+  --hud-line-strong: rgba(255, 176, 0, 0.55);
+  --hud-panel-glow: rgba(255, 176, 0, 0.12);
+  --hud-panel-inner: rgba(255, 176, 0, 0.06);
 
   background: var(--bg-base-1);
 }
@@ -124,6 +146,7 @@
     center,
     0 0,
     0 0;
+  box-shadow: inset 0 0 12rem var(--vignette);
 }
 
 .bgGradient::before {
@@ -194,11 +217,37 @@
 .panelTitle {
   font-size: 0.5625rem;
   font-weight: 600;
-  letter-spacing: 0.5px;
-  color: var(--text-muted);
+  letter-spacing: 1px;
+  color: var(--hud-amber);
   text-transform: uppercase;
   margin-bottom: 0.25rem;
   white-space: nowrap;
+  text-shadow: 0 0 0.4rem var(--hud-amber-glow);
+}
+
+.panelStatusDot {
+  width: 0.4rem;
+  height: 0.4rem;
+  border-radius: 50%;
+  background: var(--hud-amber);
+  box-shadow: 0 0 0.45rem var(--hud-amber-glow);
+  flex-shrink: 0;
+  animation: statusPulse 2.4s ease-in-out infinite;
+}
+
+.panelMeta {
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 0.5625rem;
+  letter-spacing: 1px;
+  color: var(--hud-amber);
+  opacity: 0.9;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+@keyframes statusPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
 }
 
 .iconColumn {
@@ -236,17 +285,15 @@
 }
 
 .appContainer[data-theme="dark"] .iconBtn:hover {
-  background: rgba(0, 200, 255, 0.10);
-  box-shadow: 0 0 0.75rem rgba(0, 200, 255, 0.15);
+  background: rgba(255, 176, 0, 0.10);
+  box-shadow: 0 0 0.75rem rgba(255, 176, 0, 0.15);
 }
 
 .iconBtn:active {
   transform: scale(0.96);
 }
 
-/* цвета иконок в сайдбаре */
-.navPanel .iconBtn:nth-child(1) svg { color: #9b59b6; }
-.navPanel .iconBtn:nth-child(2) svg { color: var(--accent-cyan); }
+.navPanel .iconBtn svg { color: var(--hud-amber); }
 
 .appContainer[data-theme="dark"] .iconBtn svg {
   filter: drop-shadow(0 0 0.25rem currentColor);
@@ -272,7 +319,7 @@
 }
 
 .appContainer[data-theme="dark"] .tooltip {
-  color: #0a0f14;
+  color: #14100a;
   font-weight: 500;
 }
 
@@ -292,75 +339,116 @@
   transform: translateY(-50%) translateX(0);
 }
 
-/* --- ПАНЕЛЬ РИСКОВ (единая, 22rem) --- */
+/* --- ПАНЕЛЬ РИСКОВ: HUD-модуль (22rem) --- */
 .diagnosesPanel {
   width: 22rem;
   align-items: stretch;
-  padding: 0.75rem 0.5rem;
+  padding: 0.75rem 0.5rem 0.85rem;
+  border-color: var(--hud-line-strong);
+  box-shadow:
+    var(--glass-shadow),
+    0 0 1.25rem var(--hud-panel-glow),
+    inset 0 0 1.5rem var(--hud-panel-inner);
 }
 
 .diagnosesPanel .panelTitle {
   font-size: 0.75rem;
-  letter-spacing: 1px;
+  letter-spacing: 1.5px;
   margin-bottom: 0.5rem;
+  padding: 0 0.25rem;
+  color: var(--hud-amber);
 }
 
 .factorGrid {
   display: grid;
   grid-template-columns: repeat(5, 1fr);
-  gap: 0.375rem;
+  gap: 0.35rem;
   width: 100%;
+  padding: 0.15rem;
 }
 
+/* ячейка-модуль фактора */
 .factorCell {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
   width: 100%;
   aspect-ratio: 1 / 1;
-  border-radius: 0.5rem;
+  border-radius: 0.35rem;
+  border: 1px solid var(--hud-line);
   background: transparent;
-  color: var(--text-main);
-  opacity: 0.35;
+  color: var(--hud-amber-dim);
   cursor: help;
-  transition: opacity 0.25s ease, background 0.25s ease, color 0.25s ease;
+  transition:
+    border-color 0.2s ease,
+    background 0.2s ease,
+    color 0.2s ease,
+    box-shadow 0.2s ease;
 }
 
 .factorCell svg {
-  width: 2.5rem;
-  height: 2.5rem;
+  width: 2.15rem;
+  height: 2.15rem;
+  opacity: 0.55;
+  transition: opacity 0.2s ease, filter 0.2s ease;
+}
+
+.factorIndex {
+  position: absolute;
+  top: 0.12rem;
+  left: 0.22rem;
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 0.5rem;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  color: currentColor;
+  opacity: 0.45;
+  pointer-events: none;
+  line-height: 1;
 }
 
 .factorCell:hover {
-  opacity: 0.75;
-  background: rgba(0, 0, 0, 0.04);
+  border-color: var(--hud-amber);
+  color: var(--hud-amber);
+  background: var(--hud-amber-faint);
+  box-shadow: inset 0 0 0.4rem var(--hud-amber-glow);
 }
 
-.appContainer[data-theme="dark"] .factorCell:hover {
-  background: rgba(255, 255, 255, 0.05);
-}
-
-/* активный, но без сработавших правил — нейтральный (цвет темы) */
-.factorCellActive {
+.factorCell:hover svg {
   opacity: 1;
-  background: rgba(0, 0, 0, 0.05);
-  color: var(--text-main);
+  filter: drop-shadow(0 0 0.25rem currentColor);
 }
 
-.appContainer[data-theme="dark"] .factorCellActive {
-  background: rgba(255, 255, 255, 0.07);
+.factorCell:hover .factorIndex {
+  opacity: 0.75;
+}
+
+.factorCellActive {
+  border-color: currentColor;
+  color: var(--hud-amber);
+  background: var(--hud-amber-faint);
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  box-shadow:
+    inset 0 0 0.45rem color-mix(in srgb, currentColor 28%, transparent),
+    0 0 0.5rem color-mix(in srgb, currentColor 30%, transparent);
+}
+
+.factorCellActive svg {
+  opacity: 1;
+  filter: drop-shadow(0 0 0.28rem currentColor);
+}
+
+.factorCellActive .factorIndex {
+  opacity: 0.8;
 }
 
 .factorCellActive:hover {
-  opacity: 1;
-  background: rgba(0, 0, 0, 0.08);
+  background: var(--hud-amber-faint);
+  background: color-mix(in srgb, currentColor 16%, transparent);
 }
 
-.appContainer[data-theme="dark"] .factorCellActive:hover {
-  background: rgba(255, 255, 255, 0.10);
-}
-
-/* --- ЗАМЕТКИ: рекомендации по активным зонам риска --- */
+/* --- ЗАМЕТКИ --- */
 .logPanel {
   width: 28rem;
   max-height: 70vh;
@@ -395,7 +483,7 @@
 }
 
 .recItem {
-  background: rgba(255, 255, 255, 0.35);
+  background: rgba(255, 250, 238, 0.4);
   border-left: 3px solid var(--text-muted);
   border-radius: 0.25rem;
   padding: 0.375rem 0.5rem;
@@ -407,28 +495,28 @@
 }
 
 .appContainer[data-theme="dark"] .recItem {
-  background: rgba(0, 200, 255, 0.06);
+  background: rgba(255, 176, 0, 0.05);
 }
 
 .recItem:hover {
-  background: rgba(0, 0, 0, 0.06);
+  background: rgba(168, 97, 0, 0.08);
 }
 
 .appContainer[data-theme="dark"] .recItem:hover {
-  background: rgba(0, 200, 255, 0.14);
+  background: rgba(255, 176, 0, 0.11);
 }
 
 .recItem:focus-visible {
-  outline: 2px solid var(--accent-cyan);
+  outline: 2px solid var(--hud-amber);
   outline-offset: 1px;
 }
 
 .recItemActive {
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.14);
+  box-shadow: inset 0 0 0 1px rgba(168, 97, 0, 0.35);
 }
 
 .appContainer[data-theme="dark"] .recItemActive {
-  box-shadow: inset 0 0 0 1px rgba(0, 200, 255, 0.35);
+  box-shadow: inset 0 0 0 1px rgba(255, 176, 0, 0.4);
 }
 
 .recHeader {
@@ -460,6 +548,14 @@
   color: var(--text-muted);
 }
 
+.recReasons {
+  font-size: 0.6875rem;
+  line-height: 1.35;
+  color: var(--text-muted);
+  margin-top: 0.25rem;
+  font-style: italic;
+}
+
 /* --- ДИСКЛЕЙМЕР --- */
 .disclaimer {
   position: absolute;
@@ -469,12 +565,11 @@
   color: var(--accent-red);
   text-transform: uppercase;
   letter-spacing: 0.5px;
-  opacity: 0.8;
+  opacity: 0.85;
   pointer-events: none;
   z-index: 10;
 }
 
-/* тултипы не должны обрезаться панелью */
 .panelGlass {
   overflow: visible;
 }
@@ -502,7 +597,7 @@
   justify-content: center;
 }
 
-/* --- КНОПКА ПЕРЕЗАГРУЗКИ МОДЕЛИ (правый верхний угол) --- */
+/* --- КНОПКА ПЕРЕЗАГРУЗКИ МОДЕЛИ --- */
 .reloadBtn {
   position: absolute;
   top: 1.25rem;
@@ -511,12 +606,12 @@
   width: 2.75rem;
   height: 2.75rem;
   border-radius: 0.75rem;
-  border: 0.0625rem solid var(--glass-border);
+  border: 0.0625rem solid var(--hud-line-strong);
   background: var(--glass-bg);
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
   box-shadow: var(--glass-shadow);
-  color: var(--text-main);
+  color: var(--hud-amber);
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -525,13 +620,13 @@
 }
 
 .reloadBtn:hover {
-  background: rgba(255, 255, 255, 0.55);
-  box-shadow: 0 0.25rem 0.75rem rgba(0, 0, 0, 0.1);
+  background: rgba(255, 250, 238, 0.75);
+  box-shadow: 0 0.25rem 0.75rem rgba(0, 0, 0, 0.1), 0 0 0.5rem var(--hud-amber-glow);
 }
 
 .appContainer[data-theme="dark"] .reloadBtn:hover {
-  background: rgba(0, 200, 255, 0.10);
-  box-shadow: 0 0 0.75rem rgba(0, 200, 255, 0.2);
+  background: rgba(255, 176, 0, 0.12);
+  box-shadow: 0 0 0.75rem var(--hud-amber-glow);
 }
 
 .reloadBtn:active {
@@ -554,14 +649,14 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(255, 255, 255, 0.7);
+  background: rgba(255, 250, 238, 0.78);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
   pointer-events: all;
 }
 
 .appContainer[data-theme="dark"] .loaderOverlay {
-  background: rgba(10, 16, 22, 0.8);
+  background: rgba(8, 8, 6, 0.82);
 }
 
 .loaderContent {
@@ -593,7 +688,7 @@
 
 .loaderRingFg {
   fill: none;
-  stroke: var(--accent-cyan);
+  stroke: var(--hud-amber);
   stroke-width: 3;
   stroke-linecap: round;
   transition: stroke-dashoffset 0.3s ease;
@@ -617,7 +712,7 @@
   font-weight: 600;
   letter-spacing: 4px;
   text-transform: uppercase;
-  color: var(--text-muted);
+  color: var(--hud-amber);
 }
 
 .loaderStats {
@@ -640,7 +735,6 @@
   opacity: 0.75;
 }
 
-/* indeterminate: total == 0, размер файла неизвестен — крутим кольцо */
 .loaderRingIndeterminate svg {
   animation: loaderSpin 1.2s linear infinite;
 }
@@ -697,29 +791,25 @@
   font-weight: 600;
   letter-spacing: 3px;
   text-transform: uppercase;
-  color: var(--accent-cyan);
+  color: var(--hud-amber);
   background: transparent;
-  border: 2px solid var(--accent-cyan);
+  border: 2px solid var(--hud-amber);
   border-radius: 0.5rem;
   cursor: pointer;
   transition: background 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
 }
 
 .loaderRetry:hover {
-  background: var(--accent-cyan);
-  color: var(--bg-base-1);
-  box-shadow: 0 0 1rem rgba(0, 168, 198, 0.4);
+  background: var(--hud-amber);
+  color: #1a1306;
+  box-shadow: 0 0 1rem var(--hud-amber-glow);
 }
 
 .loaderRetry:active {
   transform: scale(0.97);
 }
 
-/* --- Тултип для ячеек факторов (панель РИСКИ) --- */
-.factorCell {
-  position: relative;
-}
-
+/* --- Тултип для ячеек факторов --- */
 .factorCell:hover::after {
   content: attr(data-tooltip);
   position: absolute;
@@ -735,19 +825,10 @@
   pointer-events: none;
   z-index: 1000;
   margin-bottom: 0.25rem;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
 }
 
 .appContainer[data-theme="dark"] .factorCell:hover::after {
-  color: #0a0f14;
+  color: #14100a;
   font-weight: 500;
-}
-
-/* --- Причины в блоке ЗАМЕТКИ --- */
-.recReasons {
-  font-size: 0.6875rem;
-  line-height: 1.35;
-  color: var(--text-muted);
-  margin-top: 0.25rem;
-  font-style: italic;
 }

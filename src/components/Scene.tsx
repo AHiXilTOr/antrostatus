@@ -1,7 +1,7 @@
 // src/components/Scene.tsx
 import { useMemo, useLayoutEffect, useRef } from 'react';
-import { OrbitControls, ContactShadows, Environment } from '@react-three/drei';
-import { useFrame } from '@react-three/fiber';
+import { OrbitControls } from '@react-three/drei';
+import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { Group } from 'three';
 import { useStore } from '../store/useStore';
@@ -17,11 +17,13 @@ import type { ProjectionData, ProjectedZone } from './LabelsOverlay';
 const CAMERA_Z = 8;
 const CAMERA_FOV = 45;
 
-const MODEL_COLOR_LIGHT = '#dde3ea';
-const MODEL_COLOR_DARK = '#3a4550';
+// Prey-палитра: светлый тёплый «пергамент» в светлой теме, тёплый серо-бежевый в тёмной
+const MODEL_COLOR_LIGHT = '#e2d6bc';
+const MODEL_COLOR_DARK = '#8f7f63';
 
-const MATERIAL_LIGHT = { metalness: 0.65, roughness: 0.35, envMapIntensity: 0.9 };
-const MATERIAL_DARK  = { metalness: 0.05, roughness: 0.9,  envMapIntensity: 0.25 };
+// без env-карты металличность не нужна — матовый «керамический» отклик
+const MATERIAL_LIGHT = { metalness: 0.12, roughness: 0.68, envMapIntensity: 0 };
+const MATERIAL_DARK  = { metalness: 0.08, roughness: 0.86, envMapIntensity: 0 };
 
 interface ZoneUniforms {
   uPointPos: { value: THREE.Vector3[] };
@@ -31,6 +33,7 @@ interface ZoneUniforms {
 }
 
 const ZoneMarkers = ({
+  zone,
   risk,
   worldPoints,
   onSelect,
@@ -141,7 +144,7 @@ export const Scene = ({
     return arr;
   }, [allZones]);
 
-  const { scale, groupY, floorY } = useMemo(() => {
+  const { scale, groupY } = useMemo(() => {
     clonedScene.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(clonedScene);
     const sizeV = new THREE.Vector3();
@@ -153,7 +156,7 @@ export const Scene = ({
     const floorY = -visibleHeight / 2 + 0.15;
     const groupY = floorY - box.min.y * scale;
 
-    return { scale, groupY, floorY };
+    return { scale, groupY };
   }, [clonedScene]);
 
   useLayoutEffect(() => {
@@ -243,7 +246,7 @@ export const Scene = ({
             `#include <emissivemap_fragment>
              vec3 zoneGlow = vec3(0.0);
              ${glowCode}
-             totalEmissiveRadiance += zoneGlow * 1.6;`
+             totalEmissiveRadiance += zoneGlow * 1.35;`
           );
       };
 
@@ -293,7 +296,6 @@ export const Scene = ({
     });
   }, [riskZones, resolvedTheme, clonedScene, pointSources]);
 
-  // мировые координаты точек активных зон (для маркеров и проекции)
   const zoneWorldData = useMemo(() => {
     return activeZoneDefs.map(({ zone, risk }) => {
       const worldPoints = zone.points.map((pt) => {
@@ -337,10 +339,16 @@ export const Scene = ({
   return (
     <>
       <ambientLight intensity={0.5} />
-      <directionalLight position={[5, 10, 5]} intensity={1.5} castShadow />
-      <directionalLight position={[-5, 5, -5]} intensity={0.8} color="#4a90e2" />
+      <hemisphereLight args={['#fff8ea', '#3a2c1a', 0.7]} />
 
-      <Environment preset="studio" />
+      {/* ключевой свет спереди-сверху-справа */}
+      <directionalLight position={[6, 10, 6]} intensity={1.25} castShadow />
+
+      {/* тёплый заполняющий спереди-слева */}
+      <directionalLight position={[-6, 6, 6]} intensity={0.45} color="#ffe4b5" />
+
+      {/* слабый задний — чтобы спина читалась, но не ярче переда */}
+      <directionalLight position={[-5, 6, -8]} intensity={0.4} color="#fff2dd" />
 
       <group position={[0, groupY, 0]} scale={scale}>
         <primitive object={clonedScene} />
@@ -355,15 +363,6 @@ export const Scene = ({
           onSelect={() => onToggleZone(zone.id)}
         />
       ))}
-
-      <ContactShadows
-        position={[0, floorY, 0]}
-        opacity={0.35}
-        scale={10}
-        blur={2.5}
-        far={4}
-        color="#2c3e50"
-      />
 
       <OrbitControls
         enablePan={false}

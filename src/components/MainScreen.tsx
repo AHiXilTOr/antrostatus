@@ -62,14 +62,19 @@ const PanelTitle = ({
   children,
   className,
   icon: Icon,
+  status,
+  meta,
 }: {
   children: string;
   className?: string;
   icon?: LucideIcon;
+  status?: boolean;
+  meta?: string;
 }) => {
   const wrapRef = useRef<HTMLHeadingElement>(null);
   const textRef = useRef<HTMLSpanElement>(null);
   const iconRef = useRef<HTMLSpanElement>(null);
+  const metaRef = useRef<HTMLSpanElement>(null);
   const [scale, setScale] = useState(1);
 
   useLayoutEffect(() => {
@@ -81,7 +86,9 @@ const PanelTitle = ({
       const available = wrap.clientWidth;
       const iconEl = iconRef.current;
       const iconWidth = iconEl ? iconEl.getBoundingClientRect().width + 6 : 0;
-      const textAvailable = available - iconWidth;
+      const metaEl = metaRef.current;
+      const metaWidth = metaEl ? metaEl.getBoundingClientRect().width + 8 : 0;
+      const textAvailable = available - iconWidth - metaWidth;
       const natural = text.scrollWidth;
 
       if (textAvailable > 0 && natural > textAvailable) {
@@ -96,14 +103,22 @@ const PanelTitle = ({
     ro.observe(wrap);
     document.fonts?.ready.then(measure).catch(() => {});
     return () => ro.disconnect();
-  }, [children, Icon]);
+  }, [children, Icon, meta]);
 
   const wrapStyle: CSSProperties = {
     display: 'flex',
-    justifyContent: 'center',
+    justifyContent: 'space-between',
     alignItems: 'center',
     gap: '0.375rem',
     maxWidth: '100%',
+    width: '100%',
+  };
+
+  const leftStyle: CSSProperties = {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '0.375rem',
+    minWidth: 0,
   };
 
   const textStyle: CSSProperties = {
@@ -115,12 +130,16 @@ const PanelTitle = ({
 
   return (
     <h2 ref={wrapRef} className={className} style={wrapStyle}>
-      {Icon && (
-        <span ref={iconRef} style={{ display: 'inline-flex', flexShrink: 0 }}>
-          <Icon size="1rem" />
-        </span>
-      )}
-      <span ref={textRef} style={textStyle}>{children}</span>
+      <span style={leftStyle}>
+        {status && <span className={styles.panelStatusDot} />}
+        {Icon && (
+          <span ref={iconRef} style={{ display: 'inline-flex', flexShrink: 0 }}>
+            <Icon size="1rem" />
+          </span>
+        )}
+        <span ref={textRef} style={textStyle}>{children}</span>
+      </span>
+      {meta && <span ref={metaRef} className={styles.panelMeta}>{meta}</span>}
     </h2>
   );
 };
@@ -179,7 +198,6 @@ export const MainScreen = () => {
     return m;
   }, []);
 
-  // видимость подписей: по умолчанию только топ-риск
   const [labelVisibility, setLabelVisibility] = useState<Map<string, boolean>>(new Map());
   const [labelPositions, setLabelPositions] = useState<Map<string, { x: number; y: number }>>(new Map());
 
@@ -225,8 +243,6 @@ export const MainScreen = () => {
     });
   }, [riskZones]);
 
-  // при скрытии подписи сбрасываем её закреплённую позицию,
-  // чтобы при повторном включении сторона/место выбрались заново
   useEffect(() => {
     setLabelPositions((prev) => {
       let changed = false;
@@ -349,11 +365,16 @@ export const MainScreen = () => {
         initialPosition={{ x: X_DIAGNOSES, y: TOP_ALIGN_Y }}
         className={`${styles.panelGlass} ${styles.diagnosesPanel}`}
       >
-        <PanelTitle className={styles.panelTitle} icon={Activity}>
+        <PanelTitle
+          className={styles.panelTitle}
+          icon={Activity}
+          status
+          meta={`// ${activeSet.size}`}
+        >
           РИСКИ
         </PanelTitle>
         <div className={styles.factorGrid}>
-          {ALL_FACTORS.map((factor) => {
+          {ALL_FACTORS.map((factor, index) => {
             const isActive = activeSet.has(factor.id);
             const severity = factorSeverities.get(factor.id);
             const Icon = factor.icon;
@@ -375,6 +396,9 @@ export const MainScreen = () => {
                 style={cellStyle}
                 data-tooltip={factor.tooltip}
               >
+                <span className={styles.factorIndex}>
+                  {String(index + 1).padStart(2, '0')}
+                </span>
                 <Icon size="2rem" />
               </div>
             );
@@ -387,7 +411,13 @@ export const MainScreen = () => {
         initialPosition={{ x: X_NOTES, y: TOP_ALIGN_Y }}
         className={`${styles.panelGlass} ${styles.logPanel}`}
       >
-        <h2 className={styles.panelTitle}>ЗАМЕТКИ:</h2>
+        <PanelTitle
+          className={styles.panelTitle}
+          status
+          meta={`// ${activeZonesList.length}`}
+        >
+          ЗАМЕТКИ:
+        </PanelTitle>
         <div className={styles.recommendations}>
           {activeZonesList.length === 0 ? (
             <div className={styles.recEmpty}>НЕТ АКТИВНЫХ ЗОН РИСКА</div>

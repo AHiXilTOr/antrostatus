@@ -130,7 +130,7 @@ export const QuestionScreen = () => {
             <div className={styles.header}>
               <div className={styles.titleRow}>
                 <h1 className={styles.title}>АНТРОСТАТУС</h1>
-                <span className={styles.buildBadge}>build 0.0.4</span>
+                <span className={styles.buildBadge}>build 0.0.4.2</span>
               </div>
               <p className={styles.subtitle}>
                 Выберите блок вопросов, чтобы оценить риски для здоровья
