@@ -1,9 +1,13 @@
 // src/components/QuestionScreen.tsx
-import { HelpCircle, Sun, Moon, Monitor, ArrowLeft, Check, RotateCcw } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import {
+  Activity, Sun, Moon, Monitor,
+  ArrowLeft, Check, RotateCcw,
+  ChevronLeft, ChevronRight,
+} from 'lucide-react';
 import { useStore } from '../store/useStore';
 import {
   QUESTION_BLOCKS,
-  getVisibleQuestions,
   isBlockFilled,
   getBlockProgress,
 } from '../data/questions';
@@ -40,6 +44,63 @@ export const QuestionScreen = () => {
     ? isBlockFilled(selectedBlock, answers)
     : false;
 
+  const [currentIndex, setCurrentIndex] = useState(0);
+
+  useEffect(() => {
+    if (!selectedBlockId) {
+      setCurrentIndex(0);
+      return;
+    }
+    const block = QUESTION_BLOCKS.find((b) => b.id === selectedBlockId);
+    if (!block) {
+      setCurrentIndex(0);
+      return;
+    }
+    const currentAnswers = useStore.getState().answers;
+    const firstUnanswered = block.questions.findIndex(
+      (q) => currentAnswers[q.id] === undefined,
+    );
+    setCurrentIndex(firstUnanswered === -1 ? 0 : firstUnanswered);
+  }, [selectedBlockId]);
+
+  useEffect(() => {
+    if (!selectedBlock) return;
+    const len = selectedBlock.questions.length;
+    if (currentIndex < 0) setCurrentIndex(0);
+    else if (currentIndex >= len) setCurrentIndex(Math.max(0, len - 1));
+  }, [selectedBlock, currentIndex]);
+
+  const totalQuestions = selectedBlock ? selectedBlock.questions.length : 0;
+  const currentQuestion = selectedBlock
+    ? selectedBlock.questions[currentIndex] ?? null
+    : null;
+  const currentAnswer = currentQuestion ? answers[currentQuestion.id] : undefined;
+  const currentAnswered = currentAnswer !== undefined;
+  const isFirst = currentIndex === 0;
+  const isLast = totalQuestions > 0 && currentIndex === totalQuestions - 1;
+  const answeredCount = selectedBlock
+    ? selectedBlock.questions.filter((q) => answers[q.id] !== undefined).length
+    : 0;
+
+  const goPrev = () => {
+    if (isFirst) return;
+    setCurrentIndex((i) => Math.max(0, i - 1));
+  };
+
+  const goNext = () => {
+    if (isLast || !currentAnswered) return;
+    setCurrentIndex((i) => Math.min(totalQuestions - 1, i + 1));
+  };
+
+  const handleSelectOption = (optionId: string) => {
+    if (!currentQuestion) return;
+    const wasAnswered = currentQuestion.id in answers;
+    setAnswer(currentQuestion.id, optionId);
+    if (!wasAnswered && !isLast) {
+      setCurrentIndex((i) => Math.min(totalQuestions - 1, i + 1));
+    }
+  };
+
   return (
     <>
       <div className={styles.navPanel}>
@@ -49,7 +110,7 @@ export const QuestionScreen = () => {
             onClick={goToMain}
             aria-label="К анализу"
           >
-            <HelpCircle size="1.375rem" />
+            <Activity size="1.375rem" />
             <span className={styles.tooltip}>К анализу</span>
           </button>
           <button
@@ -155,34 +216,77 @@ export const QuestionScreen = () => {
               <p className={styles.subtitle}>{selectedBlock.description}</p>
             </div>
 
-            <div className={styles.questions}>
-              {getVisibleQuestions(selectedBlock, answers).map((q) => {
-                const selectedOption = answers[q.id];
-                const isAnswered = selectedOption !== undefined;
-                return (
-                  <div
-                    key={q.id}
-                    className={`${styles.questionCard} ${isAnswered ? styles.questionAnswered : ''}`}
-                  >
-                    <div className={styles.questionText}>{q.text}</div>
-                    <div className={styles.options}>
-                      {q.options.map((opt) => {
-                        const isSelected = selectedOption === opt.id;
-                        return (
-                          <button
-                            key={opt.id}
-                            className={`${styles.option} ${isSelected ? styles.optionSelected : ''}`}
-                            onClick={() => setAnswer(q.id, opt.id)}
-                          >
-                            <span className={styles.optionMarker} />
-                            <span className={styles.optionLabel}>{opt.label}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                );
-              })}
+            <div className={styles.progressRow}>
+              <div className={styles.progressMeta}>
+                <span className={styles.progressLabel}>ВОПРОС</span>
+                <span className={styles.progressCount}>
+                  {currentIndex + 1} / {totalQuestions}
+                </span>
+                <span className={styles.progressAnswered}>
+                  отвечено {answeredCount} из {totalQuestions}
+                </span>
+              </div>
+              <div className={styles.progressBar}>
+                <div
+                  className={styles.progressFill}
+                  style={{
+                    width: totalQuestions > 0
+                      ? `${(answeredCount / totalQuestions) * 100}%`
+                      : '0%',
+                  }}
+                />
+              </div>
+            </div>
+
+            {currentQuestion && (
+              <div
+                key={currentQuestion.id}
+                className={styles.questionCard}
+              >
+                <div className={styles.questionNumber}>
+                  Вопрос {currentIndex + 1}
+                </div>
+                <div className={styles.questionText}>{currentQuestion.text}</div>
+                <div className={styles.options}>
+                  {currentQuestion.options.map((opt) => {
+                    const isSelected = currentAnswer === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        className={`${styles.option} ${isSelected ? styles.optionSelected : ''}`}
+                        onClick={() => handleSelectOption(opt.id)}
+                      >
+                        <span className={styles.optionMarker}>
+                          {isSelected && <Check size="0.75rem" strokeWidth={3} />}
+                        </span>
+                        <span className={styles.optionLabel}>{opt.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <div className={styles.navRow}>
+              <button
+                type="button"
+                className={styles.navBtn}
+                onClick={goPrev}
+                disabled={isFirst}
+              >
+                <ChevronLeft size="1rem" />
+                Назад
+              </button>
+              <button
+                type="button"
+                className={styles.navBtn}
+                onClick={goNext}
+                disabled={isLast || !currentAnswered}
+              >
+                Далее
+                <ChevronRight size="1rem" />
+              </button>
             </div>
 
             <div className={styles.footer}>

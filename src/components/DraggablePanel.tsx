@@ -18,7 +18,6 @@ export const DraggablePanel: React.FC<DraggablePanelProps> = ({
   const panelRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{ startX: number; startY: number; panelX: number; panelY: number } | null>(null);
 
-  // clamp позиции в пределах вьюпорта с учётом размеров панели
   const clamp = useCallback((x: number, y: number) => {
     const el = panelRef.current;
     if (!el) return { x, y };
@@ -32,7 +31,6 @@ export const DraggablePanel: React.FC<DraggablePanelProps> = ({
     };
   }, []);
 
-  // после ресайза окна панель может оказаться за пределами вьюпорта — возвращаем
   useEffect(() => {
     const handleResize = () => {
       setPosition((prev) => clamp(prev.x, prev.y));
@@ -42,7 +40,6 @@ export const DraggablePanel: React.FC<DraggablePanelProps> = ({
   }, [clamp]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    // не начинаем drag, если клик пришёлся на кнопку внутри панели
     if ((e.target as HTMLElement).closest('button')) return;
 
     setIsDragging(true);
@@ -74,13 +71,14 @@ export const DraggablePanel: React.FC<DraggablePanelProps> = ({
     <div
       ref={panelRef}
       className={className}
+      data-panel="true"
       style={{
         position: 'absolute',
         left: 0,
         top: 0,
         transform: `translate3d(${position.x}px, ${position.y}px, 0)`,
         cursor: isDragging ? 'grabbing' : 'grab',
-        touchAction: 'none',       // чтобы тач не скроллил страницу во время drag
+        touchAction: 'none',
         zIndex: isDragging ? 50 : 10,
         transition: isDragging ? 'none' : 'transform 0.1s ease-out',
         userSelect: 'none',

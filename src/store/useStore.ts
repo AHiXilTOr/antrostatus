@@ -2,7 +2,7 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import type { Group } from 'three';
-import { computeRisks, type Severity } from '../data/zones';
+import { computeRisks, type ZoneRisk } from '../data/zones';
 import {
   QUESTION_BLOCKS,
   getFactorsFromAnswers,
@@ -54,7 +54,7 @@ interface AppState {
   selectedBlockId: string | null;
   answers: Record<string, string>;
   activeFactors: string[];
-  riskZones: Map<string, Severity>;
+  riskZones: Map<string, ZoneRisk>;
   themeMode: ThemeMode;
   resolvedTheme: ResolvedTheme;
   account: Account | null;
@@ -113,12 +113,10 @@ export const useStore = create<AppState>()(
       modelError: null,
       modelAttempt: 0,
 
-      // пускает на главный, если хотя бы один блок пройден полностью
       goToMain: () => {
         if (get().canGoToMain()) set({ screen: 'main' });
       },
 
-      // возврат на вопросы — всегда через экран выбора блока
       goToQuestions: () => set({ screen: 'questions', selectedBlockId: null }),
 
       selectBlock: (blockId) => set({ selectedBlockId: blockId }),
@@ -208,9 +206,6 @@ export const useStore = create<AppState>()(
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<PersistedState>;
 
-        // валидация: оставляем только ответы, чьи question id и option id
-        // всё ещё существуют в текущей структуре вопросов.
-        // защищает от «висячих» ответов после правок в questions.ts.
         const rawAnswers = p.answers ?? {};
         const answers: Record<string, string> = {};
         for (const block of QUESTION_BLOCKS) {
@@ -225,7 +220,6 @@ export const useStore = create<AppState>()(
         const activeFactors = dedupFactors(answers);
         const themeMode = p.themeMode ?? current.themeMode;
 
-        // при новом заходе: если хотя бы один блок заполнен — сразу на экран модели
         const hasFilledBlock = QUESTION_BLOCKS.some((block) =>
           isBlockFilled(block, answers),
         );

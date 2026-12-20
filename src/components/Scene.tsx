@@ -1,10 +1,7 @@
 // src/components/Scene.tsx
-import {
-  useMemo, useLayoutEffect, useRef, useState, useEffect,
-  type CSSProperties, type PointerEvent as ReactPointerEvent,
-} from 'react';
-import { OrbitControls, ContactShadows, Environment, Html, Line } from '@react-three/drei';
-import { useThree } from '@react-three/fiber';
+import { useMemo, useLayoutEffect, useRef } from 'react';
+import { OrbitControls, ContactShadows, Environment } from '@react-three/drei';
+import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { Group } from 'three';
 import { useStore } from '../store/useStore';
@@ -12,35 +9,19 @@ import {
   ALL_ZONES,
   ZONE_MAP,
   SEVERITY_COLORS,
-  SEVERITY_RANK,
   type BodyZone,
-  type Severity,
+  type ZoneRisk,
 } from '../data/zones';
+import type { ProjectionData, ProjectedZone } from './LabelsOverlay';
 
-// синхронно с camera в MainScreen
 const CAMERA_Z = 8;
 const CAMERA_FOV = 45;
 
-const SEVERITY_LABELS: Record<Severity, string> = {
-  low: 'СЛАБЫЙ',
-  medium: 'СРЕДНИЙ',
-  high: 'ВЫСОКИЙ',
-};
-
-// светлая тема — почти белое тело, чтобы серый/жёлтый/красный маркеры читались
 const MODEL_COLOR_LIGHT = '#dde3ea';
-// тёмная — тёмно-серое тело
 const MODEL_COLOR_DARK = '#3a4550';
 
-// светлая — хром, тёмная — мат
 const MATERIAL_LIGHT = { metalness: 0.65, roughness: 0.35, envMapIntensity: 0.9 };
 const MATERIAL_DARK  = { metalness: 0.05, roughness: 0.9,  envMapIntensity: 0.25 };
-
-// пороги пересечения подписей в мировых единицах
-const LABEL_MIN_VERTICAL = 0.26;
-const LABEL_MIN_HORIZONTAL = 1.1;
-const LABEL_SHIFT_STEP = 0.22;
-const LABEL_SHIFT_ATTEMPTS = 8;
 
 interface ZoneUniforms {
   uPointPos: { value: THREE.Vector3[] };
@@ -49,117 +30,19 @@ interface ZoneUniforms {
   uPointActive: { value: number[] };
 }
 
-interface ZoneLayout {
-  zone: BodyZone;
-  severity: Severity;
-  worldPoints: THREE.Vector3[];
-  labelPos: THREE.Vector3;
-}
-
-const ZoneCallout = ({
+const ZoneMarkers = ({
   zone,
-  severity,
+  risk,
   worldPoints,
-  labelPos,
-  showLabel,
   onSelect,
-  onDrag,
 }: {
   zone: BodyZone;
-  severity: Severity;
+  risk: ZoneRisk;
   worldPoints: THREE.Vector3[];
-  labelPos: THREE.Vector3;
-  showLabel: boolean;
   onSelect: () => void;
-  onDrag: (pos: THREE.Vector3) => void;
 }) => {
-  const color = SEVERITY_COLORS[severity];
-  const { camera, gl } = useThree();
-  const [isDragging, setIsDragging] = useState(false);
-  const dragRef = useRef<{
-    plane: THREE.Plane;
-    startWorld: THREE.Vector3;
-    startPos: THREE.Vector3;
-  } | null>(null);
-
+  const color = SEVERITY_COLORS[risk.severity];
   if (worldPoints.length === 0) return null;
-
-  const getWorldOnPlane = (clientX: number, clientY: number, plane: THREE.Plane) => {
-    const rect = gl.domElement.getBoundingClientRect();
-    const ndc = new THREE.Vector2(
-      ((clientX - rect.left) / rect.width) * 2 - 1,
-      -((clientY - rect.top) / rect.height) * 2 + 1,
-    );
-    const raycaster = new THREE.Raycaster();
-    raycaster.setFromCamera(ndc, camera);
-    const hit = new THREE.Vector3();
-    const ok = raycaster.ray.intersectPlane(plane, hit);
-    return ok ? hit : new THREE.Vector3();
-  };
-
-  const handlePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
-    e.stopPropagation();
-    e.preventDefault();
-
-    const camDir = new THREE.Vector3();
-    camera.getWorldDirection(camDir);
-    const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(camDir, labelPos);
-
-    const startWorld = getWorldOnPlane(e.clientX, e.clientY, plane);
-    dragRef.current = { plane, startWorld, startPos: labelPos.clone() };
-
-    setIsDragging(true);
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId);
-    } catch {
-      // ignore
-    }
-  };
-
-  const handlePointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
-    const st = dragRef.current;
-    if (!st) return;
-    e.stopPropagation();
-
-    const cur = getWorldOnPlane(e.clientX, e.clientY, st.plane);
-    const delta = cur.sub(st.startWorld);
-    onDrag(st.startPos.clone().add(delta));
-  };
-
-  const handlePointerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (!dragRef.current) return;
-    dragRef.current = null;
-    setIsDragging(false);
-    try {
-      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-        e.currentTarget.releasePointerCapture(e.pointerId);
-      }
-    } catch {
-      // ignore
-    }
-  };
-
-  const labelStyle: CSSProperties = {
-    background: 'var(--glass-bg)',
-    backdropFilter: 'blur(10px)',
-    WebkitBackdropFilter: 'blur(10px)',
-    border: `1px solid ${color}`,
-    borderLeft: `3px solid ${color}`,
-    borderRadius: '6px',
-    padding: '4px 8px',
-    fontSize: '0.6875rem',
-    fontWeight: 600,
-    letterSpacing: '0.5px',
-    textTransform: 'uppercase',
-    whiteSpace: 'nowrap',
-    color,
-    boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
-    userSelect: 'none',
-    pointerEvents: 'auto',
-    cursor: isDragging ? 'grabbing' : 'grab',
-    touchAction: 'none',
-    willChange: 'transform',
-  };
 
   return (
     <group>
@@ -218,150 +101,34 @@ const ZoneCallout = ({
           </mesh>
         </group>
       ))}
-
-      {showLabel &&
-        worldPoints.map((wp, i) => (
-          <group key={`line-${i}`}>
-            <Line points={[wp, labelPos]} color={color} lineWidth={1.5} />
-            <Line
-              points={[wp, labelPos]}
-              color={color}
-              lineWidth={1.2}
-              transparent
-              opacity={0.35}
-              depthFunc={THREE.GreaterDepth}
-              depthWrite={false}
-            />
-          </group>
-        ))}
-
-      {showLabel && (
-        <Html
-          position={labelPos}
-          center
-          style={{ pointerEvents: 'auto' }}
-          zIndexRange={[1000, 0]}
-        >
-          <div
-            style={labelStyle}
-            onPointerDown={handlePointerDown}
-            onPointerMove={handlePointerMove}
-            onPointerUp={handlePointerUp}
-            onPointerCancel={handlePointerUp}
-          >
-            {zone.label} · {SEVERITY_LABELS[severity]}
-          </div>
-        </Html>
-      )}
     </group>
   );
 };
 
-export const Scene = ({ modelScene }: { modelScene: Group }) => {
+export const Scene = ({
+  modelScene,
+  projectionRef,
+  onToggleZone,
+}: {
+  modelScene: Group;
+  projectionRef: React.MutableRefObject<ProjectionData>;
+  onToggleZone: (zoneId: string) => void;
+}) => {
   const riskZones = useStore((s) => s.riskZones);
   const resolvedTheme = useStore((s) => s.resolvedTheme);
-  const size = useThree((s) => s.size);
-  const canvasReady = size.width > 0 && size.height > 0;
-  const sizeKey = `${Math.round(size.width)}x${Math.round(size.height)}`;
-
-  // монтируем Html-подписи не в первом же кадре, а через пару rAF после появления
-  // валидного размера канваса — иначе при синхронном монтировании Scene вместе с Canvas
-  // (переход с экрана вопросов, когда модель уже загружена) подпись может не появиться
-  const [labelsSettled, setLabelsSettled] = useState(false);
-  useEffect(() => {
-    if (!canvasReady || labelsSettled) return;
-    let raf2 = 0;
-    const raf1 = requestAnimationFrame(() => {
-      raf2 = requestAnimationFrame(() => setLabelsSettled(true));
-    });
-    return () => {
-      cancelAnimationFrame(raf1);
-      cancelAnimationFrame(raf2);
-    };
-  }, [canvasReady, labelsSettled]);
 
   const clonedScene = useMemo(() => modelScene.clone(), [modelScene]);
   const materialsRef = useRef<THREE.Material[]>([]);
 
-  const [userOverrides, setUserOverrides] = useState<Map<string, boolean>>(new Map());
-  const [userLabelPositions, setUserLabelPositions] = useState<Map<string, THREE.Vector3>>(new Map());
-
   const activeZoneDefs = useMemo(() => {
-    const arr: { zone: BodyZone; severity: Severity }[] = [];
-    riskZones.forEach((severity, zoneId) => {
+    const arr: { zone: BodyZone; risk: ZoneRisk }[] = [];
+    riskZones.forEach((risk, zoneId) => {
       const zone = ZONE_MAP[zoneId];
-      if (zone) arr.push({ zone, severity });
+      if (zone) arr.push({ zone, risk });
     });
-    arr.sort((a, b) => SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity]);
+    arr.sort((a, b) => b.risk.percentage - a.risk.percentage);
     return arr;
   }, [riskZones]);
-
-  const topRiskId = useMemo(() => {
-    if (activeZoneDefs.length === 0) return null;
-    const maxSev = activeZoneDefs[0].severity;
-    const top = activeZoneDefs.find((z) => z.severity === maxSev);
-    return top ? top.zone.id : null;
-  }, [activeZoneDefs]);
-
-  const alwaysShowIds = useMemo(() => {
-    const set = new Set<string>();
-    if (topRiskId) set.add(topRiskId);
-    return set;
-  }, [topRiskId]);
-
-  const showStateMap = useMemo(() => {
-    const map = new Map<string, boolean>();
-    riskZones.forEach((_, zoneId) => {
-      const defaultState = alwaysShowIds.has(zoneId);
-      const override = userOverrides.get(zoneId);
-      map.set(zoneId, override !== undefined ? override : defaultState);
-    });
-    return map;
-  }, [riskZones, alwaysShowIds, userOverrides]);
-
-  useEffect(() => {
-    setUserOverrides((prev) => {
-      let changed = false;
-      const next = new Map(prev);
-      for (const zoneId of prev.keys()) {
-        if (!riskZones.has(zoneId)) {
-          next.delete(zoneId);
-          changed = true;
-        }
-      }
-      return changed ? next : prev;
-    });
-    setUserLabelPositions((prev) => {
-      let changed = false;
-      const next = new Map(prev);
-      for (const zoneId of prev.keys()) {
-        if (!riskZones.has(zoneId)) {
-          next.delete(zoneId);
-          changed = true;
-        }
-      }
-      return changed ? next : prev;
-    });
-  }, [riskZones]);
-
-  const toggleZone = (zoneId: string) => {
-    setUserOverrides((prev) => {
-      const next = new Map(prev);
-      const defaultState = alwaysShowIds.has(zoneId);
-      const override = prev.get(zoneId);
-      const current = override !== undefined ? override : defaultState;
-      next.set(zoneId, !current);
-      return next;
-    });
-  };
-
-  const handleLabelDrag = (zoneId: string, pos: THREE.Vector3) => {
-    setUserLabelPositions((prev) => {
-      const next = new Map(prev);
-      next.set(zoneId, pos);
-      return next;
-    });
-  };
 
   const allZones = ALL_ZONES;
 
@@ -519,103 +286,54 @@ export const Scene = ({ modelScene }: { modelScene: Group }) => {
 
       u.uPointActive.value = pointSources.map((s) => (riskZones.has(s.zoneId) ? 1 : 0));
       u.uPointColor.value = pointSources.map((s) => {
-        const sev = riskZones.get(s.zoneId);
-        const hex = sev ? SEVERITY_COLORS[sev] : '#000000';
+        const risk = riskZones.get(s.zoneId);
+        const hex = risk ? SEVERITY_COLORS[risk.severity] : '#000000';
         const c = new THREE.Color(hex);
         return new THREE.Vector3(c.r, c.g, c.b);
       });
     });
   }, [riskZones, resolvedTheme, clonedScene, pointSources]);
 
-  const zoneLayoutBase = useMemo(() => {
-    return activeZoneDefs.map(({ zone, severity }) => {
+  // мировые координаты точек активных зон (для маркеров и проекции)
+  const zoneWorldData = useMemo(() => {
+    return activeZoneDefs.map(({ zone, risk }) => {
       const worldPoints = zone.points.map((pt) => {
         const [x, y, z] = pt.pos;
         return new THREE.Vector3(x * scale, groupY + y * scale, z * scale);
       });
-
-      const centroid = new THREE.Vector3();
-      if (worldPoints.length > 0) {
-        worldPoints.forEach((p) => centroid.add(p));
-        centroid.multiplyScalar(1 / worldPoints.length);
-      }
-
-      return { zone, severity, worldPoints, centroid };
+      return { zone, risk, worldPoints };
     });
   }, [activeZoneDefs, scale, groupY]);
 
-  const zoneLayout = useMemo<ZoneLayout[]>(() => {
-    const shown: typeof zoneLayoutBase = [];
-    const hidden: typeof zoneLayoutBase = [];
-
-    zoneLayoutBase.forEach((item) => {
-      if (showStateMap.get(item.zone.id)) shown.push(item);
-      else hidden.push(item);
-    });
-
-    const placed: THREE.Vector3[] = [];
-    const layoutMap = new Map<string, THREE.Vector3>();
-
-    const auto: typeof zoneLayoutBase = [];
-
-    shown.forEach((item) => {
-      const userPos = userLabelPositions.get(item.zone.id);
-      if (userPos) {
-        layoutMap.set(item.zone.id, userPos);
-        placed.push(userPos);
-      } else {
-        auto.push(item);
+  useFrame((state) => {
+    const { camera, size } = state;
+    const width = size.width;
+    const height = size.height;
+    const projected: ProjectedZone[] = zoneWorldData.map(({ zone, risk, worldPoints }) => {
+      const markers = worldPoints.map((wp) => {
+        const v = wp.clone().project(camera);
+        return {
+          x: (v.x * 0.5 + 0.5) * width,
+          y: (-v.y * 0.5 + 0.5) * height,
+        };
+      });
+      let center = { x: width / 2, y: height / 2 };
+      if (markers.length > 0) {
+        const sx = markers.reduce((acc, m) => acc + m.x, 0);
+        const sy = markers.reduce((acc, m) => acc + m.y, 0);
+        center = { x: sx / markers.length, y: sy / markers.length };
       }
+      return {
+        zoneId: zone.id,
+        label: zone.label,
+        percentage: risk.percentage,
+        severity: risk.severity,
+        markers,
+        center,
+      };
     });
-
-    auto.sort((a, b) => b.centroid.y - a.centroid.y);
-
-    auto.forEach(({ zone, centroid }) => {
-      const offsetX = centroid.x >= 0 ? 0.7 : -0.7;
-      const base = centroid.clone().add(new THREE.Vector3(offsetX, 0.12, 0));
-
-      let pos = base.clone();
-      let placedOk = false;
-
-      for (let i = 0; i < LABEL_SHIFT_ATTEMPTS; i++) {
-        let dy = 0;
-        if (i > 0) {
-          const k = Math.ceil(i / 2);
-          dy = i % 2 === 1 ? -k * LABEL_SHIFT_STEP : k * LABEL_SHIFT_STEP;
-        }
-        pos = base.clone().add(new THREE.Vector3(0, dy, 0));
-        const collides = placed.some(
-          (p) =>
-            Math.abs(p.x - pos.x) < LABEL_MIN_HORIZONTAL &&
-            Math.abs(p.y - pos.y) < LABEL_MIN_VERTICAL
-        );
-        if (!collides) {
-          placedOk = true;
-          break;
-        }
-      }
-
-      if (!placedOk) pos = base.clone();
-      placed.push(pos);
-      layoutMap.set(zone.id, pos);
-    });
-
-    hidden.forEach(({ zone, centroid }) => {
-      const userPos = userLabelPositions.get(zone.id);
-      if (userPos) {
-        layoutMap.set(zone.id, userPos);
-        return;
-      }
-      const offsetX = centroid.x >= 0 ? 0.7 : -0.7;
-      const pos = centroid.clone().add(new THREE.Vector3(offsetX, 0.12, 0));
-      layoutMap.set(zone.id, pos);
-    });
-
-    return zoneLayoutBase.map((item) => ({
-      ...item,
-      labelPos: layoutMap.get(item.zone.id) ?? item.centroid,
-    }));
-  }, [zoneLayoutBase, showStateMap, userLabelPositions]);
+    projectionRef.current = { width, height, zones: projected };
+  });
 
   return (
     <>
@@ -629,27 +347,15 @@ export const Scene = ({ modelScene }: { modelScene: Group }) => {
         <primitive object={clonedScene} />
       </group>
 
-      {/* подписи монтируем после того, как канвас отрисовал первые кадры —
-          иначе при синхронном маунте Scene+Canvas Html может не спроецироваться */}
-      {canvasReady && labelsSettled && (
-        <group key={sizeKey}>
-          {zoneLayout.map(({ zone, severity, worldPoints, labelPos }) => {
-            const showLabel = showStateMap.get(zone.id) ?? false;
-            return (
-              <ZoneCallout
-                key={zone.id}
-                zone={zone}
-                severity={severity}
-                worldPoints={worldPoints}
-                labelPos={labelPos}
-                showLabel={showLabel}
-                onSelect={() => toggleZone(zone.id)}
-                onDrag={(pos) => handleLabelDrag(zone.id, pos)}
-              />
-            );
-          })}
-        </group>
-      )}
+      {zoneWorldData.map(({ zone, risk, worldPoints }) => (
+        <ZoneMarkers
+          key={zone.id}
+          zone={zone}
+          risk={risk}
+          worldPoints={worldPoints}
+          onSelect={() => onToggleZone(zone.id)}
+        />
+      ))}
 
       <ContactShadows
         position={[0, floorY, 0]}

@@ -1,6 +1,6 @@
 // src/components/MainScreen.tsx
 import {
-  useEffect, useRef, useLayoutEffect, useState, useMemo, Suspense,
+  useEffect, useRef, useLayoutEffect, useState, useMemo, useCallback, Suspense,
   type CSSProperties,
 } from 'react';
 import { Canvas } from '@react-three/fiber';
@@ -11,16 +11,17 @@ import {
 import { useStore } from '../store/useStore';
 import { Scene } from './Scene';
 import { DraggablePanel } from './DraggablePanel';
+import { LabelsOverlay, type ProjectionData } from './LabelsOverlay';
 import {
   FACTOR_CATEGORIES,
   ZONE_MAP,
   SEVERITY_COLORS,
-  SEVERITY_RANK,
   RECOMMENDATIONS,
   computeFactorSeverities,
   type FactorDef,
   type BodyZone,
   type Severity,
+  type ZoneRisk,
 } from '../data/zones';
 import styles from '../App.module.css';
 
@@ -28,9 +29,7 @@ const VW = typeof window !== 'undefined' ? window.innerWidth : 1920;
 const VH = typeof window !== 'undefined' ? window.innerHeight : 1080;
 const TOP_ALIGN_Y = VH * 0.20;
 
-// панель рисков: правый край на 0.30*VW — симметрично заметкам (левый край заметок 0.70*VW)
-// ширина панели 22rem, а 1rem = VW/1920*16px
-const DIAGNOSES_WIDTH_PX = 22 * (VW / 1920 * 16);
+const DIAGNOSES_WIDTH_PX = 22 * (VW / 1920 * 18);
 const X_DIAGNOSES = VW * 0.30 - DIAGNOSES_WIDTH_PX;
 const X_NOTES = VW * 0.70;
 
@@ -159,12 +158,12 @@ export const MainScreen = () => {
     LOADER_RING_CIRCUMFERENCE * (1 - displayProgress / 100);
 
   const activeZonesList = useMemo(() => {
-    const arr: { zone: BodyZone; severity: Severity }[] = [];
-    riskZones.forEach((severity, zoneId) => {
+    const arr: { zone: BodyZone; risk: ZoneRisk }[] = [];
+    riskZones.forEach((risk, zoneId) => {
       const zone = ZONE_MAP[zoneId];
-      if (zone) arr.push({ zone, severity });
+      if (zone) arr.push({ zone, risk });
     });
-    arr.sort((a, b) => SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity]);
+    arr.sort((a, b) => b.risk.percentage - a.risk.percentage);
     return arr;
   }, [riskZones]);
 
@@ -173,6 +172,102 @@ export const MainScreen = () => {
     () => computeFactorSeverities(activeFactors),
     [activeFactors],
   );
+
+  const FACTOR_LABELS = useMemo(() => {
+    const m = new Map<string, string>();
+    ALL_FACTORS.forEach((f) => m.set(f.id, f.label));
+    return m;
+  }, []);
+
+  // видимость подписей: по умолчанию только топ-риск
+  const [labelVisibility, setLabelVisibility] = useState<Map<string, boolean>>(new Map());
+  const [labelPositions, setLabelPositions] = useState<Map<string, { x: number; y: number }>>(new Map());
+
+  const topRiskId = activeZonesList[0]?.zone.id ?? null;
+  const alwaysShowIds = useMemo(() => {
+    const s = new Set<string>();
+    if (topRiskId) s.add(topRiskId);
+    return s;
+  }, [topRiskId]);
+
+  const showStateMap = useMemo(() => {
+    const map = new Map<string, boolean>();
+    activeZonesList.forEach(({ zone }) => {
+      const def = alwaysShowIds.has(zone.id);
+      const ov = labelVisibility.get(zone.id);
+      map.set(zone.id, ov !== undefined ? ov : def);
+    });
+    return map;
+  }, [activeZonesList, alwaysShowIds, labelVisibility]);
+
+  useEffect(() => {
+    setLabelVisibility((prev) => {
+      let changed = false;
+      const next = new Map(prev);
+      for (const id of prev.keys()) {
+        if (!riskZones.has(id)) {
+          next.delete(id);
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+    setLabelPositions((prev) => {
+      let changed = false;
+      const next = new Map(prev);
+      for (const id of prev.keys()) {
+        if (!riskZones.has(id)) {
+          next.delete(id);
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [riskZones]);
+
+  // при скрытии подписи сбрасываем её закреплённую позицию,
+  // чтобы при повторном включении сторона/место выбрались заново
+  useEffect(() => {
+    setLabelPositions((prev) => {
+      let changed = false;
+      const next = new Map(prev);
+      for (const id of prev.keys()) {
+        const shown = showStateMap.get(id) ?? false;
+        if (!shown) {
+          next.delete(id);
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [showStateMap]);
+
+  const toggleZoneVisibility = useCallback(
+    (zoneId: string) => {
+      setLabelVisibility((prev) => {
+        const def = alwaysShowIds.has(zoneId);
+        const ov = prev.get(zoneId);
+        const cur = ov !== undefined ? ov : def;
+        const next = new Map(prev);
+        next.set(zoneId, !cur);
+        return next;
+      });
+    },
+    [alwaysShowIds],
+  );
+
+  const handleLabelDragEnd = useCallback(
+    (zoneId: string, pos: { x: number; y: number }) => {
+      setLabelPositions((prev) => {
+        const next = new Map(prev);
+        next.set(zoneId, pos);
+        return next;
+      });
+    },
+    [],
+  );
+
+  const projectionRef = useRef<ProjectionData>({ width: 0, height: 0, zones: [] });
 
   const ThemeIcon = themeMode === 'light' ? Sun : themeMode === 'dark' ? Moon : Monitor;
   const themeTooltip =
@@ -195,13 +290,27 @@ export const MainScreen = () => {
           <ambientLight intensity={0.5} />
           <directionalLight position={[10, 10, 5]} intensity={1} />
           <Suspense fallback={null}>
-            {modelScene && <Scene modelScene={modelScene} />}
+            {modelScene && (
+              <Scene
+                modelScene={modelScene}
+                projectionRef={projectionRef}
+                onToggleZone={toggleZoneVisibility}
+              />
+            )}
           </Suspense>
         </Canvas>
       </div>
 
+      <LabelsOverlay
+        zones={activeZonesList}
+        visibility={showStateMap}
+        labelPositions={labelPositions}
+        projectionRef={projectionRef}
+        onLabelDragEnd={handleLabelDragEnd}
+      />
+
       {/* навигация: вопросы + тема */}
-      <div className={`${styles.panelGlass} ${styles.navPanel}`}>
+      <div className={`${styles.panelGlass} ${styles.navPanel}`} data-panel="true">
         <div className={styles.iconColumn}>
           <button
             className={styles.iconBtn}
@@ -229,6 +338,7 @@ export const MainScreen = () => {
           onClick={retryModel}
           title="Перезагрузить модель"
           aria-label="Перезагрузить модель"
+          data-panel="true"
         >
           <RefreshCw size="1.25rem" />
         </button>
@@ -253,8 +363,6 @@ export const MainScreen = () => {
               isActive ? styles.factorCellActive : '',
             ].filter(Boolean).join(' ');
 
-            // активный со сработавшим правилом — цвет по severity (серый/жёлтый/красный),
-            // активный без правила — нейтральный (var(--text-main) из CSS)
             const cellStyle: CSSProperties | undefined =
               isActive && severity
                 ? { color: SEVERITY_COLORS[severity] }
@@ -265,7 +373,7 @@ export const MainScreen = () => {
                 key={factor.id}
                 className={cellClass}
                 style={cellStyle}
-                title={factor.tooltip}
+                data-tooltip={factor.tooltip}
               >
                 <Icon size="2rem" />
               </div>
@@ -284,26 +392,55 @@ export const MainScreen = () => {
           {activeZonesList.length === 0 ? (
             <div className={styles.recEmpty}>НЕТ АКТИВНЫХ ЗОН РИСКА</div>
           ) : (
-            activeZonesList.map(({ zone, severity }) => (
-              <div
-                key={zone.id}
-                className={styles.recItem}
-                style={{ borderLeftColor: SEVERITY_COLORS[severity] }}
-              >
-                <div className={styles.recHeader}>
-                  <span className={styles.recZone}>{zone.label}</span>
-                  <span
-                    className={styles.recSeverity}
-                    style={{ color: SEVERITY_COLORS[severity] }}
-                  >
-                    {SEVERITY_LABELS[severity]}
-                  </span>
+            activeZonesList.map(({ zone, risk }) => {
+              const reasons = risk.triggered
+                .map((tr) =>
+                  tr.factors
+                    .map((fid) => FACTOR_LABELS.get(fid) ?? fid)
+                    .join(' + '),
+                )
+                .join('; ');
+
+              const isLabelShown = showStateMap.get(zone.id) ?? false;
+
+              return (
+                <div
+                  key={zone.id}
+                  className={`${styles.recItem} ${isLabelShown ? styles.recItemActive : ''}`}
+                  style={{ borderLeftColor: SEVERITY_COLORS[risk.severity] }}
+                  role="button"
+                  tabIndex={0}
+                  aria-pressed={isLabelShown}
+                  title={isLabelShown ? 'Скрыть подпись на модели' : 'Показать подпись на модели'}
+                  onClick={() => toggleZoneVisibility(zone.id)}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      toggleZoneVisibility(zone.id);
+                    }
+                  }}
+                >
+                  <div className={styles.recHeader}>
+                    <span className={styles.recZone}>{zone.label}</span>
+                    <span
+                      className={styles.recSeverity}
+                      style={{ color: SEVERITY_COLORS[risk.severity] }}
+                    >
+                      {risk.percentage}% · {SEVERITY_LABELS[risk.severity]}
+                    </span>
+                  </div>
+                  <div className={styles.recText}>
+                    {RECOMMENDATIONS[zone.id]?.[risk.severity] ?? ''}
+                  </div>
+                  {reasons && (
+                    <div className={styles.recReasons}>
+                      Причина: {reasons}
+                    </div>
+                  )}
                 </div>
-                <div className={styles.recText}>
-                  {RECOMMENDATIONS[zone.id]?.[severity] ?? ''}
-                </div>
-              </div>
-            ))
+              );
+            })
           )}
         </div>
       </DraggablePanel>
@@ -364,7 +501,7 @@ export const MainScreen = () => {
         </div>
       )}
 
-      <div className={styles.disclaimer}>
+      <div className={styles.disclaimer} data-panel="true">
         !ДАННЫЙ СЕРВИС НЕ ЯВЛЯЕТСЯ МЕДИЦИНСКОЙ РЕКОМЕНДАЦИЕЙ!
       </div>
     </>

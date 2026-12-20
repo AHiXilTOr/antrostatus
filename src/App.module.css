@@ -15,7 +15,7 @@
 }
 
 :global(html) {
-  font-size: calc(100vw / 1920 * 16);
+  font-size: calc(100vw / 1920 * 18);
 }
 
 /* --- КОРНЕВОЙ КОНТЕЙНЕР + ПАЛИТРА (LIGHT) --- */
@@ -402,10 +402,33 @@
   display: flex;
   flex-direction: column;
   gap: 0.125rem;
+  cursor: pointer;
+  transition: background 0.15s ease, box-shadow 0.15s ease;
 }
 
 .appContainer[data-theme="dark"] .recItem {
   background: rgba(0, 200, 255, 0.06);
+}
+
+.recItem:hover {
+  background: rgba(0, 0, 0, 0.06);
+}
+
+.appContainer[data-theme="dark"] .recItem:hover {
+  background: rgba(0, 200, 255, 0.14);
+}
+
+.recItem:focus-visible {
+  outline: 2px solid var(--accent-cyan);
+  outline-offset: 1px;
+}
+
+.recItemActive {
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.14);
+}
+
+.appContainer[data-theme="dark"] .recItemActive {
+  box-shadow: inset 0 0 0 1px rgba(0, 200, 255, 0.35);
 }
 
 .recHeader {
@@ -690,4 +713,41 @@
 
 .loaderRetry:active {
   transform: scale(0.97);
+}
+
+/* --- Тултип для ячеек факторов (панель РИСКИ) --- */
+.factorCell {
+  position: relative;
+}
+
+.factorCell:hover::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--tooltip-bg);
+  color: #fff;
+  padding: 0.25rem 0.5rem;
+  border-radius: 0.25rem;
+  font-size: 0.6875rem;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 1000;
+  margin-bottom: 0.25rem;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+}
+
+.appContainer[data-theme="dark"] .factorCell:hover::after {
+  color: #0a0f14;
+  font-weight: 500;
+}
+
+/* --- Причины в блоке ЗАМЕТКИ --- */
+.recReasons {
+  font-size: 0.6875rem;
+  line-height: 1.35;
+  color: var(--text-muted);
+  margin-top: 0.25rem;
+  font-style: italic;
 }
