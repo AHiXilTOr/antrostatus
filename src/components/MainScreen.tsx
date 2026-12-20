@@ -311,6 +311,7 @@ export const MainScreen = () => {
                 modelScene={modelScene}
                 projectionRef={projectionRef}
                 onToggleZone={toggleZoneVisibility}
+                visibility={showStateMap}
               />
             )}
           </Suspense>

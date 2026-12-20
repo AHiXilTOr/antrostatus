@@ -1,7 +1,7 @@
 // src/components/Scene.tsx
 import { useMemo, useLayoutEffect, useRef } from 'react';
-import { OrbitControls } from '@react-three/drei';
-import { useFrame } from '@react-three/fiber';
+import { Billboard, OrbitControls } from '@react-three/drei';
+import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { Group } from 'three';
 import { useStore } from '../store/useStore';
@@ -17,11 +17,9 @@ import type { ProjectionData, ProjectedZone } from './LabelsOverlay';
 const CAMERA_Z = 8;
 const CAMERA_FOV = 45;
 
-// Prey-палитра: светлый тёплый «пергамент» в светлой теме, тёплый серо-бежевый в тёмной
 const MODEL_COLOR_LIGHT = '#e2d6bc';
 const MODEL_COLOR_DARK = '#8f7f63';
 
-// без env-карты металличность не нужна — матовый «керамический» отклик
 const MATERIAL_LIGHT = { metalness: 0.12, roughness: 0.68, envMapIntensity: 0 };
 const MATERIAL_DARK  = { metalness: 0.08, roughness: 0.86, envMapIntensity: 0 };
 
@@ -32,75 +30,127 @@ interface ZoneUniforms {
   uPointActive: { value: number[] };
 }
 
+const noRaycast = () => {};
+
+const MarkerPoint = ({
+  position,
+  color,
+  pulse,
+  onSelect,
+}: {
+  position: THREE.Vector3;
+  color: string;
+  pulse: boolean;
+  onSelect: () => void;
+}) => {
+  const pulseRef = useRef<THREE.Mesh>(null);
+
+  useFrame((state) => {
+    if (!pulseRef.current || !pulse) return;
+    const t = (state.clock.elapsedTime % 2) / 2;
+    pulseRef.current.scale.setScalar(1 + t * 1.6);
+    const mat = pulseRef.current.material as THREE.MeshBasicMaterial;
+    mat.opacity = Math.max(0, 0.55 * (1 - t));
+  });
+
+  return (
+    <group
+      position={position}
+      onClick={(e) => {
+        e.stopPropagation();
+        onSelect();
+      }}
+      onPointerOver={(e) => {
+        e.stopPropagation();
+        document.body.style.cursor = 'pointer';
+      }}
+      onPointerOut={() => {
+        document.body.style.cursor = 'auto';
+      }}
+    >
+      {/* ядро */}
+      <mesh raycast={noRaycast}>
+        <sphereGeometry args={[0.045, 16, 16]} />
+        <meshBasicMaterial color={color} />
+      </mesh>
+
+      {/* мягкий ореол */}
+      <mesh raycast={noRaycast}>
+        <sphereGeometry args={[0.085, 16, 16]} />
+        <meshBasicMaterial
+          color={color}
+          transparent
+          opacity={0.18}
+          depthWrite={false}
+        />
+      </mesh>
+
+      {/* пульсирующее кольцо — только когда у зоны включена подпись */}
+      {pulse && (
+        <Billboard>
+          <mesh ref={pulseRef} raycast={noRaycast}>
+            <ringGeometry args={[0.1, 0.13, 32]} />
+            <meshBasicMaterial
+              color={color}
+              transparent
+              opacity={0.5}
+              side={THREE.DoubleSide}
+              depthTest={false}
+              depthWrite={false}
+            />
+          </mesh>
+        </Billboard>
+      )}
+
+      {/* x-ray ghost — видно сквозь тело */}
+      <mesh raycast={noRaycast}>
+        <sphereGeometry args={[0.055, 16, 16]} />
+        <meshBasicMaterial
+          color={color}
+          transparent
+          opacity={0.4}
+          depthFunc={THREE.GreaterDepth}
+          depthWrite={false}
+        />
+      </mesh>
+
+      {/* невидимая зона клика */}
+      <mesh>
+        <sphereGeometry args={[0.15, 8, 8]} />
+        <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+      </mesh>
+    </group>
+  );
+};
+
 const ZoneMarkers = ({
+  zone,
   risk,
   worldPoints,
+  visibility,
   onSelect,
 }: {
   zone: BodyZone;
   risk: ZoneRisk;
   worldPoints: THREE.Vector3[];
+  visibility: Map<string, boolean>;
   onSelect: () => void;
 }) => {
   const color = SEVERITY_COLORS[risk.severity];
   if (worldPoints.length === 0) return null;
 
+  const pulse = visibility.get(zone.id) ?? false;
+
   return (
     <group>
       {worldPoints.map((wp, i) => (
-        <group
-          key={`sphere-${i}`}
+        <MarkerPoint
+          key={`marker-${i}`}
           position={wp}
-          onClick={(e) => {
-            e.stopPropagation();
-            onSelect();
-          }}
-          onPointerOver={(e) => {
-            e.stopPropagation();
-            document.body.style.cursor = 'pointer';
-          }}
-          onPointerOut={() => {
-            document.body.style.cursor = 'auto';
-          }}
-        >
-          <mesh>
-            <sphereGeometry args={[0.045, 16, 16]} />
-            <meshBasicMaterial color={color} />
-          </mesh>
-          <mesh>
-            <sphereGeometry args={[0.09, 16, 16]} />
-            <meshBasicMaterial
-              color={color}
-              transparent
-              opacity={0.22}
-              depthWrite={false}
-            />
-          </mesh>
-          <mesh>
-            <sphereGeometry args={[0.05, 16, 16]} />
-            <meshBasicMaterial
-              color={color}
-              transparent
-              opacity={0.45}
-              depthFunc={THREE.GreaterDepth}
-              depthWrite={false}
-            />
-          </mesh>
-          <mesh>
-            <sphereGeometry args={[0.10, 16, 16]} />
-            <meshBasicMaterial
-              color={color}
-              transparent
-              opacity={0.22}
-              depthFunc={THREE.GreaterDepth}
-              depthWrite={false}
-            />
-          </mesh>
-          <mesh>
-            <sphereGeometry args={[0.16, 8, 8]} />
-            <meshBasicMaterial transparent opacity={0} depthWrite={false} />
-          </mesh>
-        </group>
+          color={color}
+          pulse={pulse}
+          onSelect={onSelect}
+        />
       ))}
     </group>
   );
@@ -110,10 +160,12 @@ export const Scene = ({
   modelScene,
   projectionRef,
   onToggleZone,
+  visibility,
 }: {
   modelScene: Group;
   projectionRef: React.MutableRefObject<ProjectionData>;
   onToggleZone: (zoneId: string) => void;
+  visibility: Map<string, boolean>;
 }) => {
   const riskZones = useStore((s) => s.riskZones);
   const resolvedTheme = useStore((s) => s.resolvedTheme);
@@ -340,13 +392,8 @@ export const Scene = ({
       <ambientLight intensity={0.5} />
       <hemisphereLight args={['#fff8ea', '#3a2c1a', 0.7]} />
 
-      {/* ключевой свет спереди-сверху-справа */}
       <directionalLight position={[6, 10, 6]} intensity={1.25} castShadow />
-
-      {/* тёплый заполняющий спереди-слева */}
       <directionalLight position={[-6, 6, 6]} intensity={0.45} color="#ffe4b5" />
-
-      {/* слабый задний — чтобы спина читалась, но не ярче переда */}
       <directionalLight position={[-5, 6, -8]} intensity={0.4} color="#fff2dd" />
 
       <group position={[0, groupY, 0]} scale={scale}>
@@ -359,6 +406,7 @@ export const Scene = ({
           zone={zone}
           risk={risk}
           worldPoints={worldPoints}
+          visibility={visibility}
           onSelect={() => onToggleZone(zone.id)}
         />
       ))}
