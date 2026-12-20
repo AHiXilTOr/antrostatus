@@ -11,6 +11,8 @@ import {
   isBlockFilled,
   getBlockProgress,
 } from '../data/questions';
+import { MobileNav, type MobileNavItem } from './MobileNav';
+import { useIsMobile } from '../hooks/useMediaQuery';
 import styles from './QuestionScreen.module.css';
 
 export const QuestionScreen = () => {
@@ -23,6 +25,8 @@ export const QuestionScreen = () => {
   const goToMain = useStore((s) => s.goToMain);
   const themeMode = useStore((s) => s.themeMode);
   const cycleThemeMode = useStore((s) => s.cycleThemeMode);
+
+  const isMobile = useIsMobile();
 
   const ThemeIcon =
     themeMode === 'light' ? Sun : themeMode === 'dark' ? Moon : Monitor;
@@ -101,28 +105,47 @@ export const QuestionScreen = () => {
     }
   };
 
+  const mobileNavItems: MobileNavItem[] = [
+    {
+      id: 'analyze',
+      icon: Activity,
+      label: 'Анализ',
+      onClick: goToMain,
+    },
+    {
+      id: 'theme',
+      icon: ThemeIcon,
+      label: 'Тема',
+      onClick: cycleThemeMode,
+    },
+  ];
+
   return (
     <>
-      <div className={styles.navPanel}>
-        <div className={styles.iconColumn}>
-          <button
-            className={styles.iconBtn}
-            onClick={goToMain}
-            aria-label="К анализу"
-          >
-            <Activity size="1.375rem" />
-            <span className={styles.tooltip}>К анализу</span>
-          </button>
-          <button
-            className={styles.iconBtn}
-            onClick={cycleThemeMode}
-            aria-label={themeTooltip}
-          >
-            <ThemeIcon size="1.375rem" />
-            <span className={styles.tooltip}>{themeTooltip}</span>
-          </button>
+      {!isMobile && (
+        <div className={styles.navPanel}>
+          <div className={styles.iconColumn}>
+            <button
+              className={styles.iconBtn}
+              onClick={goToMain}
+              aria-label="К анализу"
+            >
+              <Activity size="1.375rem" />
+              <span className={styles.tooltip}>К анализу</span>
+            </button>
+            <button
+              className={styles.iconBtn}
+              onClick={cycleThemeMode}
+              aria-label={themeTooltip}
+            >
+              <ThemeIcon size="1.375rem" />
+              <span className={styles.tooltip}>{themeTooltip}</span>
+            </button>
+          </div>
         </div>
-      </div>
+      )}
+
+      {isMobile && <MobileNav items={mobileNavItems} />}
 
       <div className={styles.questionScreen}>
         {!selectedBlock ? (
@@ -130,7 +153,6 @@ export const QuestionScreen = () => {
             <div className={styles.header}>
               <div className={styles.titleRow}>
                 <h1 className={styles.title}>АНТРОСТАТУС</h1>
-                <span className={styles.buildBadge}>build 0.0.4.2.1</span>
               </div>
               <p className={styles.subtitle}>
                 Выберите блок вопросов, чтобы оценить риски для здоровья

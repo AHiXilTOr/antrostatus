@@ -1,0 +1,73 @@
+/* src/components/MobileNav.module.css */
+
+.nav {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 100;
+  background: var(--glass-bg);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border-top: 1px solid var(--glass-border);
+  box-shadow: 0 -0.5rem 2rem rgba(0, 0, 0, 0.25);
+  padding-bottom: env(safe-area-inset-bottom, 0);
+}
+
+.inner {
+  display: flex;
+  justify-content: space-around;
+  align-items: center;
+  gap: 0.125rem;
+  padding: 0.375rem 0.375rem;
+}
+
+.item {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 3.25rem;
+  border: none;
+  background: transparent;
+  border-radius: 0.625rem;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  color: var(--text-main);
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 0.5625rem;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  transition: background 0.2s ease, color 0.2s ease, transform 0.1s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.item:active {
+  transform: scale(0.94);
+}
+
+.item:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.itemActive {
+  color: var(--hud-amber, #ffb000);
+  background: rgba(255, 176, 0, 0.14);
+}
+
+.itemDisabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.label {
+  line-height: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}

@@ -6,13 +6,16 @@ import {
 import { Canvas } from '@react-three/fiber';
 import {
   HelpCircle, Sun, Moon, Monitor, RefreshCw, Activity, Network,
-  CircleDot, CircleOff,
+  CircleDot, CircleOff, FileText,
   type LucideIcon,
 } from 'lucide-react';
 import { useStore } from '../store/useStore';
 import { Scene } from './Scene';
 import { DraggablePanel } from './DraggablePanel';
 import { LabelsOverlay, type ProjectionData } from './LabelsOverlay';
+import { MobileNav, type MobileNavItem } from './MobileNav';
+import { BottomSheet } from './BottomSheet';
+import { useIsMobile } from '../hooks/useMediaQuery';
 import {
   FACTOR_CATEGORIES,
   ZONE_MAP,
@@ -25,14 +28,6 @@ import {
   type ZoneRisk,
 } from '../data/zones';
 import styles from '../App.module.css';
-
-const VW = typeof window !== 'undefined' ? window.innerWidth : 1920;
-const VH = typeof window !== 'undefined' ? window.innerHeight : 1080;
-const TOP_ALIGN_Y = VH * 0.20;
-
-const DIAGNOSES_WIDTH_PX = 22 * (VW / 1920 * 18);
-const X_DIAGNOSES = VW * 0.30 - DIAGNOSES_WIDTH_PX;
-const X_NOTES = VW * 0.70;
 
 const ALL_FACTORS: FactorDef[] = FACTOR_CATEGORIES.flatMap((c) => c.factors);
 
@@ -57,6 +52,23 @@ const formatSpeed = (bytesPerSec: number): string => {
   if (bytesPerSec < 1024) return `${Math.round(bytesPerSec)} B/s`;
   if (bytesPerSec < 1024 * 1024) return `${(bytesPerSec / 1024).toFixed(1)} KB/s`;
   return `${(bytesPerSec / (1024 * 1024)).toFixed(2)} MB/s`;
+};
+
+interface PanelLayout {
+  topAlignY: number;
+  xDiagnoses: number;
+  xNotes: number;
+}
+
+// пересчёт позиций панелей от размера вьюпорта — вызывается при монтировании и ресайзе
+const computeLayout = (): PanelLayout => {
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 1920;
+  const vh = typeof window !== 'undefined' ? window.innerHeight : 1080;
+  return {
+    topAlignY: vh * 0.20,
+    xDiagnoses: vw * 0.30 - 22 * (vw / 1920 * 18),
+    xNotes: vw * 0.70,
+  };
 };
 
 const PanelTitle = ({
@@ -152,6 +164,20 @@ export const MainScreen = () => {
     themeMode, cycleThemeMode, goToQuestions,
   } = useStore();
 
+  const isMobile = useIsMobile();
+
+  // пересчёт позиций панелей при ресайзе (пункт 6)
+  const [layout, setLayout] = useState<PanelLayout>(computeLayout);
+  useEffect(() => {
+    const onResize = () => setLayout(computeLayout());
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  // открытые шторки на мобилке
+  const [risksSheetOpen, setRisksSheetOpen] = useState(false);
+  const [notesSheetOpen, setNotesSheetOpen] = useState(false);
+
   const [loaderVisible, setLoaderVisible] = useState(false);
   useEffect(() => {
     if (modelScene) {
@@ -221,7 +247,6 @@ export const MainScreen = () => {
     return map;
   }, [activeZonesList, alwaysShowIds, labelVisibility]);
 
-  // для LabelsOverlay: при выключенных маркерах скрываем и таблетки, и линии
   const hiddenVisibility = useMemo(() => new Map<string, boolean>(), []);
   const effectiveVisibility = showMarkers ? showStateMap : hiddenVisibility;
 
@@ -314,6 +339,146 @@ export const MainScreen = () => {
     opacity: 0.35,
   };
 
+  // контент панели/шторки РИСКИ — 1-в-1 как было в DraggablePanel
+  const renderRisksGrid = () => (
+    <div className={styles.factorGrid}>
+      {ALL_FACTORS.map((factor, index) => {
+        const isActive = activeSet.has(factor.id);
+        const severity = factorSeverities.get(factor.id);
+        const Icon = factor.icon;
+
+        const cellClass = [
+          styles.factorCell,
+          isActive ? styles.factorCellActive : '',
+        ].filter(Boolean).join(' ');
+
+        const cellStyle: CSSProperties | undefined =
+          isActive && severity
+            ? { color: SEVERITY_COLORS[severity] }
+            : undefined;
+
+        return (
+          <div
+            key={factor.id}
+            className={cellClass}
+            style={cellStyle}
+            data-tooltip={factor.tooltip}
+          >
+            <span className={styles.factorIndex}>
+              {String(index + 1).padStart(2, '0')}
+            </span>
+            <Icon size="2rem" />
+          </div>
+        );
+      })}
+    </div>
+  );
+
+  // контент панели/шторки ЗАМЕТКИ
+  const renderNotesList = () => (
+    <div className={styles.recommendations}>
+      {activeZonesList.length === 0 ? (
+        <div className={styles.recEmpty}>НЕТ АКТИВНЫХ ЗОН РИСКА</div>
+      ) : (
+        activeZonesList.map(({ zone, risk }) => {
+          const reasons = risk.triggered
+            .map((tr) =>
+              tr.factors
+                .map((fid) => FACTOR_LABELS.get(fid) ?? fid)
+                .join(' + '),
+            )
+            .join('; ');
+
+          const isLabelShown = showMarkers && (showStateMap.get(zone.id) ?? false);
+
+          return (
+            <div
+              key={zone.id}
+              className={`${styles.recItem} ${isLabelShown ? styles.recItemActive : ''}`}
+              style={{ borderLeftColor: SEVERITY_COLORS[risk.severity] }}
+              role="button"
+              tabIndex={0}
+              aria-pressed={isLabelShown}
+              title={
+                !showMarkers
+                  ? 'Сначала включите точки на модели'
+                  : isLabelShown
+                    ? 'Скрыть подпись на модели'
+                    : 'Показать подпись на модели'
+              }
+              onClick={() => {
+                if (!showMarkers) return;
+                toggleZoneVisibility(zone.id);
+              }}
+              onPointerDown={(e) => e.stopPropagation()}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  if (!showMarkers) return;
+                  toggleZoneVisibility(zone.id);
+                }
+              }}
+            >
+              <div className={styles.recHeader}>
+                <span className={styles.recZone}>{zone.label}</span>
+                <span
+                  className={styles.recSeverity}
+                  style={{ color: SEVERITY_COLORS[risk.severity] }}
+                >
+                  {risk.percentage}% · {SEVERITY_LABELS[risk.severity]}
+                </span>
+              </div>
+              <div className={styles.recText}>
+                {RECOMMENDATIONS[zone.id]?.[risk.severity] ?? ''}
+              </div>
+              {reasons && (
+                <div className={styles.recReasons}>
+                  Причина: {reasons}
+                </div>
+              )}
+            </div>
+          );
+        })
+      )}
+    </div>
+  );
+
+  const mobileNavItems: MobileNavItem[] = [
+    {
+      id: 'questions',
+      icon: HelpCircle,
+      label: 'Вопросы',
+      onClick: goToQuestions,
+    },
+    {
+      id: 'risks',
+      icon: Activity,
+      label: 'Риски',
+      onClick: () => setRisksSheetOpen(true),
+      active: risksSheetOpen,
+    },
+    {
+      id: 'notes',
+      icon: FileText,
+      label: 'Заметки',
+      onClick: () => setNotesSheetOpen(true),
+      active: notesSheetOpen,
+    },
+    {
+      id: 'markers',
+      icon: showMarkers ? CircleDot : CircleOff,
+      label: 'Точки',
+      onClick: () => setShowMarkers((v) => !v),
+      active: showMarkers,
+    },
+    {
+      id: 'theme',
+      icon: ThemeIcon,
+      label: 'Тема',
+      onClick: cycleThemeMode,
+    },
+  ];
+
   return (
     <>
       <div className={styles.canvasWrapper}>
@@ -343,53 +508,125 @@ export const MainScreen = () => {
         onLabelDragEnd={handleLabelDragEnd}
       />
 
-      {/* навигация: вопросы + тема + точки + нервы */}
-      <div className={`${styles.panelGlass} ${styles.navPanel}`} data-panel="true">
-        <div className={styles.iconColumn}>
-          <button
-            className={styles.iconBtn}
-            onClick={goToQuestions}
-            aria-label="Вернуться к вопросам"
-          >
-            <HelpCircle size="1.375rem" />
-            <span className={styles.tooltip}>Вопросы</span>
-          </button>
-          <button
-            className={`${styles.iconBtn} ${styles.themeBtn}`}
-            onClick={cycleThemeMode}
-            aria-label={themeTooltip}
-          >
-            <ThemeIcon size="1.375rem" />
-            <span className={styles.tooltip}>{themeTooltip}</span>
-          </button>
-          <button
-            className={styles.iconBtn}
-            onClick={() => setShowMarkers((v) => !v)}
-            aria-label={showMarkers ? 'Скрыть точки, подписи и линии' : 'Показать точки, подписи и линии'}
-            aria-pressed={showMarkers}
-            style={showMarkers ? toggleBtnOnStyle : toggleBtnOffStyle}
-          >
-            {showMarkers ? <CircleDot size="1.375rem" /> : <CircleOff size="1.375rem" />}
-            <span className={styles.tooltip}>
-              {showMarkers ? 'Скрыть точки и подписи' : 'Показать точки и подписи'}
-            </span>
-          </button>
-          <button
-            className={styles.iconBtn}
-            onClick={() => setShowNerves((v) => !v)}
-            aria-label={showNerves ? 'Скрыть нервную систему' : 'Показать нервную систему'}
-            aria-pressed={showNerves}
-            style={showNerves ? toggleBtnOnStyle : toggleBtnOffStyle}
-          >
-            <Network size="1.375rem" />
-            <span className={styles.tooltip}>
-              {showNerves ? 'Скрыть нервную систему' : 'Показать нервную систему'}
-            </span>
-          </button>
-        </div>
-      </div>
+      {/* Мобильный режим: нижний навбар + шторки */}
+      {isMobile && (
+        <>
+          <MobileNav items={mobileNavItems} />
 
-      {/* перезагрузка модели */}
+          <BottomSheet
+            open={risksSheetOpen}
+            onClose={() => setRisksSheetOpen(false)}
+            title="РИСКИ"
+            icon={Activity}
+            status
+            meta={`// ${activeSet.size}`}
+          >
+            <div className={styles.sheetToolbar}>
+              <button
+                className={`${styles.sheetToggle} ${showNerves ? styles.sheetToggleOn : ''}`}
+                onClick={() => setShowNerves((v) => !v)}
+                aria-pressed={showNerves}
+                type="button"
+              >
+                <Network size="1rem" />
+                {showNerves ? 'Скрыть нервы' : 'Показать нервы'}
+              </button>
+            </div>
+            {renderRisksGrid()}
+          </BottomSheet>
+
+          <BottomSheet
+            open={notesSheetOpen}
+            onClose={() => setNotesSheetOpen(false)}
+            title="ЗАМЕТКИ:"
+            status
+            meta={`// ${activeZonesList.length}`}
+          >
+            {renderNotesList()}
+          </BottomSheet>
+        </>
+      )}
+
+      {/* Десктопный режим: сайдбар + перетаскиваемые панели */}
+      {!isMobile && (
+        <>
+          <div className={`${styles.panelGlass} ${styles.navPanel}`} data-panel="true">
+            <div className={styles.iconColumn}>
+              <button
+                className={styles.iconBtn}
+                onClick={goToQuestions}
+                aria-label="Вернуться к вопросам"
+              >
+                <HelpCircle size="1.375rem" />
+                <span className={styles.tooltip}>Вопросы</span>
+              </button>
+              <button
+                className={`${styles.iconBtn} ${styles.themeBtn}`}
+                onClick={cycleThemeMode}
+                aria-label={themeTooltip}
+              >
+                <ThemeIcon size="1.375rem" />
+                <span className={styles.tooltip}>{themeTooltip}</span>
+              </button>
+              <button
+                className={styles.iconBtn}
+                onClick={() => setShowMarkers((v) => !v)}
+                aria-label={showMarkers ? 'Скрыть точки, подписи и линии' : 'Показать точки, подписи и линии'}
+                aria-pressed={showMarkers}
+                style={showMarkers ? toggleBtnOnStyle : toggleBtnOffStyle}
+              >
+                {showMarkers ? <CircleDot size="1.375rem" /> : <CircleOff size="1.375rem" />}
+                <span className={styles.tooltip}>
+                  {showMarkers ? 'Скрыть точки и подписи' : 'Показать точки и подписи'}
+                </span>
+              </button>
+              <button
+                className={styles.iconBtn}
+                onClick={() => setShowNerves((v) => !v)}
+                aria-label={showNerves ? 'Скрыть нервную систему' : 'Показать нервную систему'}
+                aria-pressed={showNerves}
+                style={showNerves ? toggleBtnOnStyle : toggleBtnOffStyle}
+              >
+                <Network size="1.375rem" />
+                <span className={styles.tooltip}>
+                  {showNerves ? 'Скрыть нервную систему' : 'Показать нервную систему'}
+                </span>
+              </button>
+            </div>
+          </div>
+
+          <DraggablePanel
+            initialPosition={{ x: layout.xDiagnoses, y: layout.topAlignY }}
+            className={`${styles.panelGlass} ${styles.diagnosesPanel}`}
+          >
+            <PanelTitle
+              className={styles.panelTitle}
+              icon={Activity}
+              status
+              meta={`// ${activeSet.size}`}
+            >
+              РИСКИ
+            </PanelTitle>
+            {renderRisksGrid()}
+          </DraggablePanel>
+
+          <DraggablePanel
+            initialPosition={{ x: layout.xNotes, y: layout.topAlignY }}
+            className={`${styles.panelGlass} ${styles.logPanel}`}
+          >
+            <PanelTitle
+              className={styles.panelTitle}
+              status
+              meta={`// ${activeZonesList.length}`}
+            >
+              ЗАМЕТКИ:
+            </PanelTitle>
+            {renderNotesList()}
+          </DraggablePanel>
+        </>
+      )}
+
+      {/* перезагрузка модели — общая для обоих режимов */}
       {modelScene && (
         <button
           className={styles.reloadBtn}
@@ -402,132 +639,7 @@ export const MainScreen = () => {
         </button>
       )}
 
-      {/* панель РИСКИ */}
-      <DraggablePanel
-        initialPosition={{ x: X_DIAGNOSES, y: TOP_ALIGN_Y }}
-        className={`${styles.panelGlass} ${styles.diagnosesPanel}`}
-      >
-        <PanelTitle
-          className={styles.panelTitle}
-          icon={Activity}
-          status
-          meta={`// ${activeSet.size}`}
-        >
-          РИСКИ
-        </PanelTitle>
-        <div className={styles.factorGrid}>
-          {ALL_FACTORS.map((factor, index) => {
-            const isActive = activeSet.has(factor.id);
-            const severity = factorSeverities.get(factor.id);
-            const Icon = factor.icon;
-
-            const cellClass = [
-              styles.factorCell,
-              isActive ? styles.factorCellActive : '',
-            ].filter(Boolean).join(' ');
-
-            const cellStyle: CSSProperties | undefined =
-              isActive && severity
-                ? { color: SEVERITY_COLORS[severity] }
-                : undefined;
-
-            return (
-              <div
-                key={factor.id}
-                className={cellClass}
-                style={cellStyle}
-                data-tooltip={factor.tooltip}
-              >
-                <span className={styles.factorIndex}>
-                  {String(index + 1).padStart(2, '0')}
-                </span>
-                <Icon size="2rem" />
-              </div>
-            );
-          })}
-        </div>
-      </DraggablePanel>
-
-      {/* заметки */}
-      <DraggablePanel
-        initialPosition={{ x: X_NOTES, y: TOP_ALIGN_Y }}
-        className={`${styles.panelGlass} ${styles.logPanel}`}
-      >
-        <PanelTitle
-          className={styles.panelTitle}
-          status
-          meta={`// ${activeZonesList.length}`}
-        >
-          ЗАМЕТКИ:
-        </PanelTitle>
-        <div className={styles.recommendations}>
-          {activeZonesList.length === 0 ? (
-            <div className={styles.recEmpty}>НЕТ АКТИВНЫХ ЗОН РИСКА</div>
-          ) : (
-            activeZonesList.map(({ zone, risk }) => {
-              const reasons = risk.triggered
-                .map((tr) =>
-                  tr.factors
-                    .map((fid) => FACTOR_LABELS.get(fid) ?? fid)
-                    .join(' + '),
-                )
-                .join('; ');
-
-              const isLabelShown = showMarkers && (showStateMap.get(zone.id) ?? false);
-
-              return (
-                <div
-                  key={zone.id}
-                  className={`${styles.recItem} ${isLabelShown ? styles.recItemActive : ''}`}
-                  style={{ borderLeftColor: SEVERITY_COLORS[risk.severity] }}
-                  role="button"
-                  tabIndex={0}
-                  aria-pressed={isLabelShown}
-                  title={
-                    !showMarkers
-                      ? 'Сначала включите точки на модели'
-                      : isLabelShown
-                        ? 'Скрыть подпись на модели'
-                        : 'Показать подпись на модели'
-                  }
-                  onClick={() => {
-                    if (!showMarkers) return;
-                    toggleZoneVisibility(zone.id);
-                  }}
-                  onPointerDown={(e) => e.stopPropagation()}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      if (!showMarkers) return;
-                      toggleZoneVisibility(zone.id);
-                    }
-                  }}
-                >
-                  <div className={styles.recHeader}>
-                    <span className={styles.recZone}>{zone.label}</span>
-                    <span
-                      className={styles.recSeverity}
-                      style={{ color: SEVERITY_COLORS[risk.severity] }}
-                    >
-                      {risk.percentage}% · {SEVERITY_LABELS[risk.severity]}
-                    </span>
-                  </div>
-                  <div className={styles.recText}>
-                    {RECOMMENDATIONS[zone.id]?.[risk.severity] ?? ''}
-                  </div>
-                  {reasons && (
-                    <div className={styles.recReasons}>
-                      Причина: {reasons}
-                    </div>
-                  )}
-                </div>
-              );
-            })
-          )}
-        </div>
-      </DraggablePanel>
-
-      {/* лоадер */}
+      {/* лоадер — общий */}
       {showOverlay && (
         <div className={styles.loaderOverlay} role="status" aria-live="polite">
           {modelError ? (

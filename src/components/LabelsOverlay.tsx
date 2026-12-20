@@ -1,6 +1,6 @@
 // src/components/LabelsOverlay.tsx
 import {
-  useEffect, useRef,
+  useEffect, useRef, useMemo,
   type CSSProperties, type PointerEvent as ReactPointerEvent,
 } from 'react';
 import {
@@ -9,6 +9,7 @@ import {
   type Severity,
   type ZoneRisk,
 } from '../data/zones';
+import { useIsMobile } from '../hooks/useMediaQuery';
 
 export interface ProjectedZone {
   zoneId: string;
@@ -52,7 +53,6 @@ const rectsIntersect = (a: Rect, b: Rect): boolean =>
 const clamp = (v: number, min: number, max: number) =>
   Math.max(min, Math.min(max, v));
 
-// сдвигает прямоугольник минимально, чтобы он не пересекал препятствия и не выходил за экран
 const pushOutRect = (
   rect: Rect,
   obstacles: Rect[],
@@ -99,7 +99,6 @@ const nearestEdgePoint = (
   return { x: center.x, y: center.y };
 };
 
-// граница с панелью на конкретной высоте (панели бывают не на всю высоту экрана)
 const getSideLimitAtY = (
   y: number,
   itemH: number,
@@ -130,7 +129,6 @@ const getSideLimitAtY = (
   return limit;
 };
 
-// выбираем сторону один раз: где больше места на высоте подписи, при равенстве — по половине экрана
 const pickSide = (
   center: { x: number; y: number },
   modelRect: Rect,
@@ -149,7 +147,7 @@ const pickSide = (
   return center.x < width / 2 ? 'left' : 'right';
 };
 
-// размещение на закреплённой стороне
+// возвращает null, если снаружи модели места нет
 const findSidePlacement = (
   side: Side,
   item: { w: number; h: number; center: { x: number; y: number } },
@@ -158,7 +156,7 @@ const findSidePlacement = (
   panelRects: Rect[],
   width: number,
   height: number,
-): Rect => {
+): Rect | null => {
   const step = 24;
   const yAttempts = 25;
   const xAttempts = 10;
@@ -195,9 +193,7 @@ const findSidePlacement = (
       if (r) return r;
     }
     const fbX = clamp(maxX, 4, width - item.w - 4);
-    const r = tryAt(fbX, baseY);
-    if (r) return r;
-    return { x: fbX, y: clampY(baseY), w: item.w, h: item.h };
+    return tryAt(fbX, baseY);
   }
 
   const minX = modelRect.x + modelRect.w + pad;
@@ -208,22 +204,23 @@ const findSidePlacement = (
     if (r) return r;
   }
   const fbX = clamp(minX, 4, width - item.w - 4);
-  const r = tryAt(fbX, baseY);
-  if (r) return r;
-  return { x: fbX, y: clampY(baseY), w: item.w, h: item.h };
+  return tryAt(fbX, baseY);
 };
 
 export const LabelsOverlay = (props: LabelsOverlayProps) => {
   const { zones, visibility, projectionRef } = props;
 
+  const isMobile = useIsMobile();
+
   const propsRef = useRef(props);
   propsRef.current = props;
+  const isMobileRef = useRef(isMobile);
+  isMobileRef.current = isMobile;
 
   const labelElsRef = useRef<Map<string, HTMLDivElement>>(new Map());
   const lineElsRef = useRef<Map<string, (SVGLineElement | null)[]>>(new Map());
   const layoutRef = useRef<Map<string, LayoutItem>>(new Map());
   const obstaclesRef = useRef<Rect[]>([]);
-  // закреплённая сторона для каждой видимой зоны; сбрасывается при скрытии
   const sideLockRef = useRef<Map<string, Side>>(new Map());
 
   const dragRef = useRef<{
@@ -266,7 +263,6 @@ export const LabelsOverlay = (props: LabelsOverlayProps) => {
 
       const projMap = new Map(data.zones.map((z) => [z.zoneId, z]));
 
-      // панели/кнопки
       const panelNodes = document.querySelectorAll('[data-panel="true"]');
       const panelRects: Rect[] = [];
       panelNodes.forEach((node) => {
@@ -281,7 +277,6 @@ export const LabelsOverlay = (props: LabelsOverlayProps) => {
         }
       });
 
-      // рамка модели
       let minX = Infinity;
       let minY = Infinity;
       let maxX = -Infinity;
@@ -305,22 +300,21 @@ export const LabelsOverlay = (props: LabelsOverlayProps) => {
         : { x: width / 2 - 80, y: height * 0.2, w: 160, h: height * 0.6 };
 
       const obstacles: Rect[] = [...panelRects, modelRect];
-      obstaclesRef.current = obstacles;
+      // для drag модель не препятствие
+      obstaclesRef.current = panelRects;
 
-      // ---- какие зоны видимы прямо сейчас ----
+      // все видимые зоны (на мобилке тоже — без single-label ограничения)
       const visibleIds = new Set<string>();
       pZones.forEach(({ zone }) => {
         if (pVisibility.get(zone.id)) visibleIds.add(zone.id);
       });
 
-      // если зона скрылась — снимаем замок стороны, чтобы при повторном показе сторона пересчиталась
       for (const id of Array.from(sideLockRef.current.keys())) {
         if (!visibleIds.has(id)) {
           sideLockRef.current.delete(id);
         }
       }
 
-      // ---- фиксированные (перетащенные или ранее закреплённые) ----
       const fixedItems: {
         zoneId: string;
         rect: Rect;
@@ -364,9 +358,10 @@ export const LabelsOverlay = (props: LabelsOverlayProps) => {
       const newLayout = new Map<string, LayoutItem>();
       const occupied: Rect[] = [...obstacles];
 
-      // фиксированные — выталкиваем из препятствий, добавляем в occupied
+      // фиксированные — выталкиваем из панелей/других подписей, но не из модели
+      const nonModelObstacles = obstacles.filter((o) => o !== modelRect);
       fixedItems.forEach(({ zoneId, rect, center }) => {
-        const pushed = pushOutRect(rect, obstacles, width, height);
+        const pushed = pushOutRect(rect, nonModelObstacles, width, height);
         newLayout.set(zoneId, {
           ...pushed,
           anchor: nearestEdgePoint(center, pushed),
@@ -374,8 +369,6 @@ export const LabelsOverlay = (props: LabelsOverlayProps) => {
         occupied.push({ x: pushed.x, y: pushed.y, w: pushed.w, h: pushed.h });
       });
 
-      // авто: сначала фиксируем сторону (если ещё не закреплена), потом раскладываем
-      // порядок — по zoneId, чтобы расположение было детерминированным
       autoItems.sort((a, b) => a.zoneId.localeCompare(b.zoneId));
 
       autoItems.forEach((item) => {
@@ -385,7 +378,7 @@ export const LabelsOverlay = (props: LabelsOverlayProps) => {
           sideLockRef.current.set(item.zoneId, side);
         }
 
-        const rect = findSidePlacement(
+        let rect = findSidePlacement(
           side,
           item,
           modelRect,
@@ -394,6 +387,48 @@ export const LabelsOverlay = (props: LabelsOverlayProps) => {
           width,
           height,
         );
+
+        // сторона не подошла — пробуем другую
+        if (!rect) {
+          const otherSide: Side = side === 'left' ? 'right' : 'left';
+          rect = findSidePlacement(
+            otherSide,
+            item,
+            modelRect,
+            occupied,
+            panelRects,
+            width,
+            height,
+          );
+        }
+
+        // места снаружи модели нет
+        if (!rect) {
+          const occupiedWithoutModel = occupied.filter((o) => o !== modelRect);
+          if (isMobileRef.current) {
+            // мобилка: прижимаем к экранному краю на выбранной стороне,
+            // чтобы подпись оставалась «сбоку» от модели (с возможным перекрытием края)
+            const edgeX = side === 'left' ? 4 : width - item.w - 4;
+            const cy = item.center.y - item.h / 2;
+            rect = pushOutRect(
+              { x: edgeX, y: cy, w: item.w, h: item.h },
+              occupiedWithoutModel,
+              width,
+              height,
+            );
+          } else {
+            // десктоп: центр маркера (пользователь может перетащить)
+            const cx = item.center.x - item.w / 2;
+            const cy = item.center.y - item.h / 2;
+            rect = pushOutRect(
+              { x: cx, y: cy, w: item.w, h: item.h },
+              occupiedWithoutModel,
+              width,
+              height,
+            );
+          }
+        }
+
         newLayout.set(item.zoneId, {
           ...rect,
           anchor: nearestEdgePoint(item.center, rect),
@@ -521,6 +556,11 @@ export const LabelsOverlay = (props: LabelsOverlayProps) => {
     display: 'none',
   };
 
+  // показываем все зоны с visibility=true (на мобилке — тоже)
+  const visibleZones = useMemo(() => {
+    return zones.filter(({ zone }) => visibility.get(zone.id));
+  }, [zones, visibility]);
+
   return (
     <div
       style={{
@@ -535,8 +575,7 @@ export const LabelsOverlay = (props: LabelsOverlayProps) => {
         height="100%"
         style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}
       >
-        {zones.map(({ zone, risk }) => {
-          if (!visibility.get(zone.id)) return null;
+        {visibleZones.map(({ zone, risk }) => {
           const color = SEVERITY_COLORS[risk.severity];
           return (
             <g key={zone.id}>
@@ -563,8 +602,7 @@ export const LabelsOverlay = (props: LabelsOverlayProps) => {
         })}
       </svg>
 
-      {zones.map(({ zone, risk }) => {
-        if (!visibility.get(zone.id)) return null;
+      {visibleZones.map(({ zone, risk }) => {
         const color = SEVERITY_COLORS[risk.severity];
         return (
           <div

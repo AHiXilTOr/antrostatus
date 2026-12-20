@@ -1,0 +1,170 @@
+/* src/components/BottomSheet.module.css */
+
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  background: rgba(0, 0, 0, 0.55);
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  animation: backdropIn 0.2s ease-out;
+}
+
+@keyframes backdropIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.sheet {
+  /* плотный фон под текущую тему, без backdrop-filter — мыло на мобиле */
+  background: var(--bg-base-1);
+  border-top: 1px solid rgba(0, 0, 0, 0.1);
+  border-radius: 1.25rem 1.25rem 0 0;
+  box-shadow: 0 -0.5rem 2rem rgba(0, 0, 0, 0.18);
+  padding: 0.5rem 0 1rem;
+  max-height: 85vh;
+  display: flex;
+  flex-direction: column;
+  animation: sheetIn 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+  color: var(--text-main);
+}
+
+:global([data-theme="dark"]) .sheet {
+  border-top-color: rgba(255, 255, 255, 0.1);
+  box-shadow: 0 -0.5rem 2rem rgba(0, 0, 0, 0.55);
+}
+
+@keyframes sheetIn {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
+}
+
+.handle {
+  width: 3rem;
+  height: 0.25rem;
+  border-radius: 999px;
+  background: var(--text-muted);
+  opacity: 0.5;
+  margin: 0.25rem auto 0.5rem;
+  flex-shrink: 0;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.25rem 1rem 0.75rem;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+  flex-shrink: 0;
+}
+
+:global([data-theme="dark"]) .header {
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+
+.headerLeft {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  flex: 1;
+}
+
+.headerRight {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-shrink: 0;
+}
+
+/* янтарная пульсирующая точка — как panelStatusDot в десктопных панелях */
+.statusDot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--hud-amber, #ffb000);
+  box-shadow: 0 0 0.5rem var(--hud-amber-glow, rgba(255, 176, 0, 0.55));
+  flex-shrink: 0;
+  animation: statusPulse 2s ease-in-out infinite;
+}
+
+@keyframes statusPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+
+.headerIcon {
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+:global([data-theme="dark"]) .headerIcon {
+  filter: drop-shadow(0 0 0.25rem currentColor);
+}
+
+.title {
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: var(--text-main);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+/* счётчик // N — как panelMeta в десктопных панелях */
+.meta {
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  color: var(--text-muted);
+  opacity: 0.9;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.closeBtn {
+  width: 2.25rem;
+  height: 2.25rem;
+  border: none;
+  background: transparent;
+  border-radius: 0.5rem;
+  cursor: pointer;
+  color: var(--text-main);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.15s ease;
+  flex-shrink: 0;
+}
+
+.closeBtn:hover {
+  background: rgba(0, 0, 0, 0.06);
+}
+
+:global([data-theme="dark"]) .closeBtn:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.body {
+  overflow-y: auto;
+  padding: 0.75rem 1rem 0;
+  flex: 1;
+  min-height: 0;
+  -webkit-overflow-scrolling: touch;
+}
+
+.body::-webkit-scrollbar { width: 0.25rem; }
+.body::-webkit-scrollbar-thumb {
+  background: var(--text-muted);
+  opacity: 0.4;
+  border-radius: 0.25rem;
+}

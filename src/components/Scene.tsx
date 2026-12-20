@@ -261,21 +261,6 @@ export const Scene = ({
 
   const clonedScene = useMemo(() => modelScene.clone(), [modelScene]);
   const materialsRef = useRef<THREE.Material[]>([]);
-  const loggedRef = useRef(false);
-
-  useLayoutEffect(() => {
-    if (loggedRef.current) return;
-    loggedRef.current = true;
-    const names: string[] = [];
-    clonedScene.traverse((child) => {
-      const mesh = child as THREE.Mesh;
-      if (mesh.isMesh) {
-        const mat = mesh.material as THREE.MeshStandardMaterial;
-        names.push(`${mesh.name || '(no name)'} :: ${mat?.name || '(no material)'}`);
-      }
-    });
-    console.log('[Scene] mesh list:', names);
-  }, [clonedScene]);
 
   const activeZoneDefs = useMemo(() => {
     const arr: { zone: BodyZone; risk: ZoneRisk }[] = [];

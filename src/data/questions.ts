@@ -256,27 +256,6 @@ export const isQuestionAnswered = (
   answers: Record<string, string>,
 ): boolean => answers[questionId] !== undefined;
 
-// показываем отвеченные + первый неотвеченный (последовательное появление)
-export function getVisibleQuestions(
-  block: QuestionBlock,
-  answers: Record<string, string>,
-): Question[] {
-  const result: Question[] = [];
-  let foundUnanswered = false;
-
-  for (const q of block.questions) {
-    const isAnswered = answers[q.id] !== undefined;
-    if (isAnswered) {
-      result.push(q);
-    } else if (!foundUnanswered) {
-      result.push(q);
-      foundUnanswered = true;
-    }
-  }
-
-  return result;
-}
-
 // блок заполнен, если все вопросы отвечены
 export function isBlockFilled(
   block: QuestionBlock,
