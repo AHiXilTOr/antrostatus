@@ -214,7 +214,7 @@ const findSidePlacement = (
 };
 
 export const LabelsOverlay = (props: LabelsOverlayProps) => {
-  const { zones, visibility, projectionRef, onLabelDragEnd } = props;
+  const { zones, visibility, projectionRef } = props;
 
   const propsRef = useRef(props);
   propsRef.current = props;
