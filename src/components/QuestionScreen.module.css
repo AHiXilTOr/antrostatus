@@ -168,8 +168,6 @@
   max-width: 72rem;
   margin: 0 auto;
   padding-top: 3rem;
-  /* тянется на всю высоту questionScreen; footer с margin-top:auto
-     прижмётся к низу при малом контенте, при большом — уйдёт в поток */
   flex: 1 0 auto;
 }
 
@@ -292,7 +290,6 @@
   max-width: 44rem;
   margin: 0 auto;
   padding-top: 1.5rem;
-  /* см. .choiceScreen */
   flex: 1 0 auto;
 }
 
@@ -487,8 +484,6 @@
 }
 
 /* --- НИЖНЯЯ ПАНЕЛЬ С КНОПКАМИ --- */
-/* не sticky: при малом контенте прижимается к низу через margin-top:auto,
-   при большом — уходит в поток под карточки, не перекрывая их */
 .footer {
   display: flex;
   justify-content: center;
@@ -591,6 +586,14 @@
   .questionScreen {
     padding: 1.5rem 1rem 6rem 1rem;
     gap: 1.5rem;
+  }
+
+  /* без blur на мобиле — устраняет "мыло" и потери цвета */
+  .blockCard,
+  .questionCard,
+  .navBtn {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
   }
 
   .title {
