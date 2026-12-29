@@ -113,18 +113,18 @@ interface PanelLayout {
 }
 
 const computeLayout = (): PanelLayout => {
-  const hasWindow = typeof window !== 'undefined';
+  const viewportWidth =
+    typeof window !== 'undefined'
+      ? window.innerWidth
+      : 1920;
 
-  const viewportWidth = hasWindow
-    ? window.innerWidth
-    : 1920;
-
-  const viewportHeight = hasWindow
-    ? window.innerHeight
-    : 1080;
+  const viewportHeight =
+    typeof window !== 'undefined'
+      ? window.innerHeight
+      : 1080;
 
   const rootFontSize =
-    hasWindow && typeof document !== 'undefined'
+    typeof window !== 'undefined'
       ? parseFloat(
           window.getComputedStyle(
             document.documentElement,
@@ -132,36 +132,33 @@ const computeLayout = (): PanelLayout => {
         ) || 16
       : 16;
 
+  // Реальные размеры панелей в rem.
   const diagnosesWidth = 22 * rootFontSize;
   const notesWidth = 28 * rootFontSize;
 
+  // Левая навигация и промежуток до панели.
   const navigationWidth = 3.5 * rootFontSize;
   const panelGap = 1.5 * rootFontSize;
 
-  const totalPanelsWidth =
-    diagnosesWidth + notesWidth + panelGap;
-
-  const minimumLeft = navigationWidth + panelGap;
-
-  const maximumLeft = Math.max(
-    minimumLeft,
-    viewportWidth - totalPanelsWidth - 16,
-  );
-
-  const centeredLeft =
-    (viewportWidth - totalPanelsWidth) / 2;
-
-  const xDiagnoses = Math.min(
-    Math.max(centeredLeft, minimumLeft),
-    maximumLeft,
-  );
-
-  const xNotes =
-    xDiagnoses + diagnosesWidth + panelGap;
+  // Минимальные отступы от краёв.
+  const edgePadding = Math.max(12, rootFontSize);
 
   const topAlignY = Math.max(
     16,
     Math.min(viewportHeight * 0.12, 112),
+  );
+
+  const centerShift = Math.min(
+    36,
+    Math.max(16, viewportWidth * 0.018),
+  );
+
+  const xDiagnoses =
+    navigationWidth + panelGap + centerShift;
+
+  const xNotes = Math.max(
+    viewportWidth - notesWidth - edgePadding - centerShift,
+    xDiagnoses + diagnosesWidth + panelGap,
   );
 
   return {
@@ -357,7 +354,30 @@ export const MainScreen = () => {
 
   const isMobile = useMediaQuery(MOBILE_LAYOUT_QUERY);
 
-  const [layout] = useState<PanelLayout>(computeLayout);
+  const [layout, setLayout] =
+    useState<PanelLayout>(computeLayout);
+
+  useEffect(() => {
+    const updateLayout = () => {
+      setLayout(computeLayout());
+    };
+
+    window.addEventListener('resize', updateLayout);
+
+    window.visualViewport?.addEventListener(
+      'resize',
+      updateLayout,
+    );
+
+    return () => {
+      window.removeEventListener('resize', updateLayout);
+
+      window.visualViewport?.removeEventListener(
+        'resize',
+        updateLayout,
+      );
+    };
+  }, []);
 
   // =======================================================
   // MOBILE SHEETS
