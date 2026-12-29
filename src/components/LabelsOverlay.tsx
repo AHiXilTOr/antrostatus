@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   type CSSProperties,
@@ -57,6 +58,24 @@ interface LayoutItem extends Rect {
   anchor: { x: number; y: number };
 }
 
+interface Viewport {
+  width: number;
+  height: number;
+}
+
+interface LabelSize {
+  width: number;
+  height: number;
+}
+
+interface LayoutInput {
+  zoneId: string;
+  width: number;
+  height: number;
+  center: { x: number; y: number };
+  storedPosition?: { x: number; y: number };
+}
+
 type Side = 'left' | 'right';
 
 interface DragState {
@@ -66,11 +85,6 @@ interface DragState {
   startY: number;
   origX: number;
   origY: number;
-  w: number;
-  h: number;
-}
-
-interface Viewport {
   width: number;
   height: number;
 }
@@ -89,6 +103,17 @@ const LABEL_VERTICAL_STEP = 28;
 
 const MOBILE_MAX_WIDTH = 180;
 const DESKTOP_MAX_WIDTH = 250;
+
+// Пересчёт расположения подписей не чаще 30 раз в секунду.
+// Координаты соединительных линий обновляются каждый кадр.
+
+const LAYOUT_UPDATE_INTERVAL = 1000 / 30;
+
+// DOM-препятствия обновляются отдельно от анимации.
+
+const OBSTACLES_UPDATE_INTERVAL = 200;
+
+const PROJECTION_EPSILON = 0.5;
 
 // =========================================================
 // GEOMETRY HELPERS
@@ -131,11 +156,13 @@ const clampRect = (
   padding: number,
 ): Rect => ({
   ...rect,
+
   x: clamp(
     rect.x,
     padding,
     Math.max(padding, width - rect.w - padding),
   ),
+
   y: clamp(
     rect.y,
     padding,
@@ -154,7 +181,12 @@ const pushOutRect = (
   height: number,
   padding: number,
 ): Rect => {
-  let result = { ...rect };
+  let result = clampRect(
+    rect,
+    width,
+    height,
+    padding,
+  );
 
   for (let iteration = 0; iteration < 16; iteration++) {
     const collision = obstacles.find((obstacle) =>
@@ -165,10 +197,17 @@ const pushOutRect = (
       break;
     }
 
-    const left = result.x + result.w - collision.x;
-    const right = collision.x + collision.w - result.x;
-    const top = result.y + result.h - collision.y;
-    const bottom = collision.y + collision.h - result.y;
+    const left =
+      result.x + result.w - collision.x;
+
+    const right =
+      collision.x + collision.w - result.x;
+
+    const top =
+      result.y + result.h - collision.y;
+
+    const bottom =
+      collision.y + collision.h - result.y;
 
     const smallest = Math.min(
       left,
@@ -199,7 +238,7 @@ const pushOutRect = (
 };
 
 // =========================================================
-// ANCHOR POINT
+// FIND NEAREST LABEL EDGE
 // =========================================================
 
 const nearestEdgePoint = (
@@ -209,43 +248,27 @@ const nearestEdgePoint = (
   if (center.x < rect.x) {
     return {
       x: rect.x,
-      y: clamp(
-        center.y,
-        rect.y,
-        rect.y + rect.h,
-      ),
+      y: clamp(center.y, rect.y, rect.y + rect.h),
     };
   }
 
   if (center.x > rect.x + rect.w) {
     return {
       x: rect.x + rect.w,
-      y: clamp(
-        center.y,
-        rect.y,
-        rect.y + rect.h,
-      ),
+      y: clamp(center.y, rect.y, rect.y + rect.h),
     };
   }
 
   if (center.y < rect.y) {
     return {
-      x: clamp(
-        center.x,
-        rect.x,
-        rect.x + rect.w,
-      ),
+      x: clamp(center.x, rect.x, rect.x + rect.w),
       y: rect.y,
     };
   }
 
   if (center.y > rect.y + rect.h) {
     return {
-      x: clamp(
-        center.x,
-        rect.x,
-        rect.x + rect.w,
-      ),
+      x: clamp(center.x, rect.x, rect.x + rect.w),
       y: rect.y + rect.h,
     };
   }
@@ -259,7 +282,9 @@ const nearestEdgePoint = (
       },
     },
     {
-      distance: Math.abs(center.x - (rect.x + rect.w)),
+      distance: Math.abs(
+        center.x - (rect.x + rect.w),
+      ),
       point: {
         x: rect.x + rect.w,
         y: center.y,
@@ -273,7 +298,9 @@ const nearestEdgePoint = (
       },
     },
     {
-      distance: Math.abs(center.y - (rect.y + rect.h)),
+      distance: Math.abs(
+        center.y - (rect.y + rect.h),
+      ),
       point: {
         x: center.x,
         y: rect.y + rect.h,
@@ -294,22 +321,10 @@ const nearestEdgePoint = (
 
 const getViewport = (
   projection: ProjectionData,
-): Viewport => {
-  const width =
-    projection.width ||
-    document.documentElement.clientWidth ||
-    window.innerWidth;
-
-  const height =
-    projection.height ||
-    document.documentElement.clientHeight ||
-    window.innerHeight;
-
-  return {
-    width,
-    height,
-  };
-};
+): Viewport => ({
+  width: projection.width,
+  height: projection.height,
+});
 
 // =========================================================
 // UI OBSTACLES
@@ -416,7 +431,7 @@ const getModelRect = (
 };
 
 // =========================================================
-// SIDE SELECTION
+// CHOOSE LABEL SIDE
 // =========================================================
 
 const pickSide = (
@@ -432,12 +447,10 @@ const pickSide = (
   let leftSpace = Math.max(0, leftEdge);
   let rightSpace = Math.max(0, width - rightEdge);
 
-  const markerY = center.y;
-
   panelRects.forEach((panel) => {
     const intersectsY =
-      markerY >= panel.y &&
-      markerY <= panel.y + panel.h;
+      center.y >= panel.y &&
+      center.y <= panel.y + panel.h;
 
     if (!intersectsY) {
       return;
@@ -484,8 +497,8 @@ const pickSide = (
 const findSidePlacement = (
   side: Side,
   item: {
-    w: number;
-    h: number;
+    width: number;
+    height: number;
     center: { x: number; y: number };
   },
   modelRect: Rect,
@@ -501,21 +514,21 @@ const findSidePlacement = (
   const x = mobile
     ? side === 'left'
       ? padding
-      : width - item.w - padding
+      : width - item.width - padding
     : side === 'left'
-      ? modelRect.x - LABEL_GAP - item.w
+      ? modelRect.x - LABEL_GAP - item.width
       : modelRect.x + modelRect.w + LABEL_GAP;
 
   if (
     x < padding ||
-    x + item.w > width - padding
+    x + item.width > width - padding
   ) {
     return null;
   }
 
   const step = Math.max(
     LABEL_VERTICAL_STEP,
-    item.h + 6,
+    item.height + 6,
   );
 
   for (let index = 0; index < 31; index++) {
@@ -533,9 +546,9 @@ const findSidePlacement = (
     const candidate = clampRect(
       {
         x,
-        y: item.center.y - item.h / 2 + offset,
-        w: item.w,
-        h: item.h,
+        y: item.center.y - item.height / 2 + offset,
+        w: item.width,
+        h: item.height,
       },
       width,
       height,
@@ -555,6 +568,67 @@ const findSidePlacement = (
 };
 
 // =========================================================
+// PROJECTION CHANGE DETECTION
+// =========================================================
+
+const hasProjectionChanged = (
+  current: ProjectionData,
+  previous: ProjectionData | null,
+): boolean => {
+  if (!previous) {
+    return true;
+  }
+
+  if (
+    current.width !== previous.width ||
+    current.height !== previous.height ||
+    current.zones.length !== previous.zones.length
+  ) {
+    return true;
+  }
+
+  for (
+    let zoneIndex = 0;
+    zoneIndex < current.zones.length;
+    zoneIndex++
+  ) {
+    const currentZone = current.zones[zoneIndex];
+    const previousZone = previous.zones[zoneIndex];
+
+    if (
+      currentZone.zoneId !== previousZone.zoneId ||
+      currentZone.markers.length !==
+        previousZone.markers.length
+    ) {
+      return true;
+    }
+
+    for (
+      let markerIndex = 0;
+      markerIndex < currentZone.markers.length;
+      markerIndex++
+    ) {
+      const currentMarker =
+        currentZone.markers[markerIndex];
+
+      const previousMarker =
+        previousZone.markers[markerIndex];
+
+      if (
+        Math.abs(currentMarker.x - previousMarker.x) >
+          PROJECTION_EPSILON ||
+        Math.abs(currentMarker.y - previousMarker.y) >
+          PROJECTION_EPSILON
+      ) {
+        return true;
+      }
+    }
+  }
+
+  return false;
+};
+
+// =========================================================
 // COMPONENT
 // =========================================================
 
@@ -565,6 +639,7 @@ export const LabelsOverlay = (
     zones,
     visibility,
     projectionRef,
+    labelPositions,
   } = props;
 
   const isMobile = useMediaQuery(MOBILE_QUERY);
@@ -579,88 +654,609 @@ export const LabelsOverlay = (
   const isMobileRef = useRef(isMobile);
   isMobileRef.current = isMobile;
 
+  const visibleZones = useMemo(
+    () =>
+      zones.filter(({ zone }) =>
+        visibility.get(zone.id),
+      ),
+    [zones, visibility],
+  );
+
+  const visibleZonesRef = useRef(visibleZones);
+  visibleZonesRef.current = visibleZones;
+
   const viewportRef = useRef<Viewport>({
     width: 0,
     height: 0,
   });
 
-  const labelElsRef =
-    useRef<Map<string, HTMLDivElement>>(
-      new Map(),
-    );
+  const labelElsRef = useRef(
+    new Map<string, HTMLDivElement>(),
+  );
 
-  const lineElsRef =
-    useRef<Map<string, (SVGLineElement | null)[]>>(
-      new Map(),
-    );
+  const lineElsRef = useRef(
+    new Map<string, (SVGLineElement | null)[]>(),
+  );
 
-  const layoutRef =
-    useRef<Map<string, LayoutItem>>(
-      new Map(),
-    );
+  const labelSizesRef = useRef(
+    new Map<string, LabelSize>(),
+  );
 
-  const obstaclesRef =
-    useRef<Rect[]>([]);
+  const layoutRef = useRef(
+    new Map<string, LayoutItem>(),
+  );
 
-  const sideLockRef =
-    useRef<Map<string, Side>>(
-      new Map(),
-    );
+  const obstaclesRef = useRef<Rect[]>([]);
 
-  const lastViewportRef =
-    useRef<Viewport>({
-      width: 0,
-      height: 0,
+  const sideLockRef = useRef(
+    new Map<string, Side>(),
+  );
+
+  const dragRef = useRef<DragState | null>(null);
+
+  const dragPosRef = useRef<{
+    x: number;
+    y: number;
+  } | null>(null);
+
+  const modalOpenRef = useRef(false);
+
+  const layoutDirtyRef = useRef(true);
+
+  const lastLayoutProjectionRef =
+    useRef<ProjectionData | null>(null);
+
+  // =======================================================
+  // PROPS CHANGE DETECTION
+  // =======================================================
+
+  useEffect(() => {
+    layoutDirtyRef.current = true;
+  }, [
+    zones,
+    visibility,
+    labelPositions,
+    isMobile,
+  ]);
+
+  // =======================================================
+  // LABEL SIZE CACHE
+  // =======================================================
+
+  useLayoutEffect(() => {
+    const elements = visibleZones
+      .map(({ zone }) => ({
+        id: zone.id,
+        element: labelElsRef.current.get(zone.id),
+      }))
+      .filter(
+        (
+          item,
+        ): item is {
+          id: string;
+          element: HTMLDivElement;
+        } => Boolean(item.element),
+      );
+
+    const measure = (
+      id: string,
+      element: HTMLDivElement,
+    ) => {
+      const rect = element.getBoundingClientRect();
+
+      if (rect.width <= 0 || rect.height <= 0) {
+        return;
+      }
+
+      const previous = labelSizesRef.current.get(id);
+
+      const next: LabelSize = {
+        width: rect.width,
+        height: rect.height,
+      };
+
+      if (
+        !previous ||
+        Math.abs(previous.width - next.width) > 0.5 ||
+        Math.abs(previous.height - next.height) > 0.5
+      ) {
+        labelSizesRef.current.set(id, next);
+        layoutDirtyRef.current = true;
+      }
+    };
+
+    let observer: ResizeObserver | null = null;
+
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver((entries) => {
+        entries.forEach((entry) => {
+          const element =
+            entry.target as HTMLDivElement;
+
+          const zoneId =
+            element.dataset.zoneId;
+
+          if (zoneId) {
+            measure(zoneId, element);
+          }
+        });
+      });
+    }
+
+    elements.forEach(({ id, element }) => {
+      element.dataset.zoneId = id;
+
+      measure(id, element);
+
+      observer?.observe(element);
     });
 
-  const dragRef =
-    useRef<DragState | null>(null);
+    document.fonts?.ready
+      .then(() => {
+        elements.forEach(({ id, element }) => {
+          measure(id, element);
+        });
+      })
+      .catch(() => undefined);
 
-  const dragPosRef =
-    useRef<{ x: number; y: number } | null>(
-      null,
+    return () => {
+      observer?.disconnect();
+    };
+  }, [visibleZones, isMobile]);
+
+  // =======================================================
+  // UI OBSTACLE CACHE
+  // =======================================================
+
+  useEffect(() => {
+    const refreshObstacles = () => {
+      obstaclesRef.current = getObstacleRects();
+
+      modalOpenRef.current = Boolean(
+        document.querySelector(
+          '[role="dialog"][aria-modal="true"]',
+        ),
+      );
+
+      layoutDirtyRef.current = true;
+    };
+
+    refreshObstacles();
+
+    const interval = window.setInterval(
+      refreshObstacles,
+      OBSTACLES_UPDATE_INTERVAL,
     );
 
-  // =======================================================
-  // VISIBLE ZONES
-  // =======================================================
+    const handleViewportChange = () => {
+      refreshObstacles();
 
-  const visibleZones = useMemo(() => {
-    return zones.filter(({ zone }) =>
-      visibility.get(zone.id),
+      sideLockRef.current.clear();
+    };
+
+    window.addEventListener(
+      'resize',
+      handleViewportChange,
     );
-  }, [zones, visibility]);
+
+    window.addEventListener(
+      'scroll',
+      handleViewportChange,
+      true,
+    );
+
+    let mutationObserver: MutationObserver | null = null;
+
+    if (typeof MutationObserver !== 'undefined') {
+      mutationObserver = new MutationObserver(
+        refreshObstacles,
+      );
+
+      mutationObserver.observe(document.body, {
+        childList: true,
+        subtree: true,
+      });
+    }
+
+    return () => {
+      window.clearInterval(interval);
+
+      window.removeEventListener(
+        'resize',
+        handleViewportChange,
+      );
+
+      window.removeEventListener(
+        'scroll',
+        handleViewportChange,
+        true,
+      );
+
+      mutationObserver?.disconnect();
+    };
+  }, []);
 
   // =======================================================
-  // UPDATE PROJECTION AND LABEL POSITIONS
+  // HIDE ALL LABELS
+  // =======================================================
+
+  const hideAll = () => {
+    labelElsRef.current.forEach((element) => {
+      element.style.visibility = 'hidden';
+    });
+
+    lineElsRef.current.forEach((lines) => {
+      lines.forEach((line) => {
+        if (line) {
+          line.style.display = 'none';
+        }
+      });
+    });
+  };
+
+  // =======================================================
+  // CALCULATE LABEL LAYOUT
+  // =======================================================
+
+  const calculateLayout = (
+    projection: ProjectionData,
+    viewport: Viewport,
+  ) => {
+    const currentProps = propsRef.current;
+    const mobile = isMobileRef.current;
+
+    const padding = mobile
+      ? MOBILE_PADDING
+      : DESKTOP_PADDING;
+
+    const currentZones =
+      visibleZonesRef.current;
+
+    const projectionMap = new Map(
+      projection.zones.map((zone) => [
+        zone.zoneId,
+        zone,
+      ]),
+    );
+
+    const modelRect = getModelRect(
+      projection.zones,
+      viewport,
+    );
+
+    const visibleIds = new Set(
+      currentZones.map(({ zone }) => zone.id),
+    );
+
+    // Удаляем блокировки скрытых зон.
+
+    Array.from(sideLockRef.current.keys()).forEach(
+      (zoneId) => {
+        if (!visibleIds.has(zoneId)) {
+          sideLockRef.current.delete(zoneId);
+        }
+      },
+    );
+
+    const fixedItems: {
+      zoneId: string;
+      rect: Rect;
+      center: { x: number; y: number };
+    }[] = [];
+
+    const autoItems: LayoutInput[] = [];
+
+    // ===================================================
+    // PREPARE LABELS
+    // ===================================================
+
+    currentZones.forEach(({ zone }) => {
+      const projected =
+        projectionMap.get(zone.id);
+
+      const element =
+        labelElsRef.current.get(zone.id);
+
+      if (!projected || !element) {
+        return;
+      }
+
+      const cachedSize =
+        labelSizesRef.current.get(zone.id);
+
+      const labelWidth = Math.min(
+        cachedSize?.width || MOBILE_MAX_WIDTH,
+        Math.max(1, viewport.width - padding * 2),
+      );
+
+      const labelHeight =
+        cachedSize?.height || 24;
+
+      const activeDrag = dragRef.current;
+
+      const draggedPosition =
+        activeDrag?.zoneId === zone.id
+          ? dragPosRef.current
+          : null;
+
+      const storedPosition = mobile
+        ? undefined
+        : currentProps.labelPositions.get(zone.id);
+
+      const fixedPosition =
+        draggedPosition || storedPosition;
+
+      if (fixedPosition) {
+        fixedItems.push({
+          zoneId: zone.id,
+
+          rect: {
+            x: fixedPosition.x,
+            y: fixedPosition.y,
+            w: labelWidth,
+            h: labelHeight,
+          },
+
+          center: projected.center,
+        });
+      } else {
+        autoItems.push({
+          zoneId: zone.id,
+          width: labelWidth,
+          height: labelHeight,
+          center: projected.center,
+        });
+      }
+    });
+
+    // ===================================================
+    // PLACE FIXED LABELS
+    // ===================================================
+
+    const newLayout =
+      new Map<string, LayoutItem>();
+
+    const occupied: Rect[] = [
+      modelRect,
+      ...obstaclesRef.current,
+    ];
+
+    fixedItems.forEach(
+      ({ zoneId, rect, center }) => {
+        const position = pushOutRect(
+          rect,
+          obstaclesRef.current,
+          viewport.width,
+          viewport.height,
+          padding,
+        );
+
+        const layoutItem: LayoutItem = {
+          ...position,
+          anchor: nearestEdgePoint(center, position),
+        };
+
+        newLayout.set(zoneId, layoutItem);
+
+        occupied.push(position);
+      },
+    );
+
+    // ===================================================
+    // PLACE AUTOMATIC LABELS
+    // ===================================================
+
+    autoItems.forEach((item) => {
+      let side =
+        sideLockRef.current.get(item.zoneId);
+
+      if (!side) {
+        side = pickSide(
+          item.center,
+          modelRect,
+          obstaclesRef.current,
+          viewport.width,
+          mobile,
+        );
+
+        sideLockRef.current.set(
+          item.zoneId,
+          side,
+        );
+      }
+
+      let position = findSidePlacement(
+        side,
+        item,
+        modelRect,
+        occupied,
+        viewport.width,
+        viewport.height,
+        mobile,
+      );
+
+      // Если первая сторона занята,
+      // проверяем противоположную.
+
+      if (!position) {
+        const oppositeSide: Side =
+          side === 'left'
+            ? 'right'
+            : 'left';
+
+        position = findSidePlacement(
+          oppositeSide,
+          item,
+          modelRect,
+          occupied,
+          viewport.width,
+          viewport.height,
+          mobile,
+        );
+
+        if (position) {
+          side = oppositeSide;
+
+          sideLockRef.current.set(
+            item.zoneId,
+            side,
+          );
+        }
+      }
+
+      // Последняя возможность — размещение у края экрана.
+
+      if (!position) {
+        const sideX =
+          side === 'left'
+            ? padding
+            : viewport.width - item.width - padding;
+
+        position = pushOutRect(
+          {
+            x: sideX,
+            y: item.center.y - item.height / 2,
+            w: item.width,
+            h: item.height,
+          },
+          obstaclesRef.current,
+          viewport.width,
+          viewport.height,
+          padding,
+        );
+      }
+
+      const layoutItem: LayoutItem = {
+        ...position,
+
+        anchor: nearestEdgePoint(
+          item.center,
+          position,
+        ),
+      };
+
+      newLayout.set(
+        item.zoneId,
+        layoutItem,
+      );
+
+      occupied.push(position);
+    });
+
+    // ===================================================
+    // APPLY NEW LAYOUT
+    // ===================================================
+
+    layoutRef.current = newLayout;
+
+    currentZones.forEach(({ zone }) => {
+      const element =
+        labelElsRef.current.get(zone.id);
+
+      const layout =
+        newLayout.get(zone.id);
+
+      if (!element) {
+        return;
+      }
+
+      if (layout) {
+        element.style.transform =
+          `translate3d(${layout.x}px, ${layout.y}px, 0)`;
+
+        element.style.visibility = 'visible';
+      } else {
+        element.style.visibility = 'hidden';
+      }
+    });
+  };
+
+  // =======================================================
+  // UPDATE SVG CONNECTION LINES
+  // =======================================================
+
+  const updateLines = (
+    projection: ProjectionData,
+  ) => {
+    const projectionMap = new Map(
+      projection.zones.map((zone) => [
+        zone.zoneId,
+        zone,
+      ]),
+    );
+
+    visibleZonesRef.current.forEach(({ zone }) => {
+      const layout =
+        layoutRef.current.get(zone.id);
+
+      const projected =
+        projectionMap.get(zone.id);
+
+      const lines =
+        lineElsRef.current.get(zone.id) ?? [];
+
+      if (!layout || !projected) {
+        lines.forEach((line) => {
+          if (line) {
+            line.style.display = 'none';
+          }
+        });
+
+        return;
+      }
+
+      lines.forEach((line, index) => {
+        const marker =
+          projected.markers[index];
+
+        if (!line || !marker) {
+          return;
+        }
+
+        line.setAttribute(
+          'x1',
+          String(marker.x),
+        );
+
+        line.setAttribute(
+          'y1',
+          String(marker.y),
+        );
+
+        line.setAttribute(
+          'x2',
+          String(layout.anchor.x),
+        );
+
+        line.setAttribute(
+          'y2',
+          String(layout.anchor.y),
+        );
+
+        if (line.style.display === 'none') {
+          line.style.display = '';
+        }
+      });
+    });
+  };
+
+  // =======================================================
+  // ANIMATION LOOP
   // =======================================================
 
   useEffect(() => {
     let frameId = 0;
     let disposed = false;
 
-    const hideAll = () => {
-      labelElsRef.current.forEach((element) => {
-        element.style.display = 'none';
-      });
+    let lastLayoutTime = 0;
 
-      lineElsRef.current.forEach((lines) => {
-        lines.forEach((line) => {
-          if (line) {
-            line.style.display = 'none';
-          }
-        });
-      });
-    };
-
-    const update = () => {
+    const update = (timestamp: number) => {
       if (disposed) {
         return;
       }
 
-      const currentProps = propsRef.current;
-
-      const projection = projectionRef.current;
+      const projection =
+        projectionRef.current;
 
       if (
         !projection ||
@@ -670,392 +1266,68 @@ export const LabelsOverlay = (
         hideAll();
 
         frameId = requestAnimationFrame(update);
+
         return;
       }
 
       const viewport = getViewport(projection);
 
+      if (
+        viewport.width <= 0 ||
+        viewport.height <= 0
+      ) {
+        hideAll();
+
+        frameId = requestAnimationFrame(update);
+
+        return;
+      }
+
       viewportRef.current = viewport;
 
-      const { width, height } = viewport;
+      // Модальная шторка перекрывает подписи.
 
-      if (width <= 0 || height <= 0) {
+      if (modalOpenRef.current) {
         hideAll();
 
         frameId = requestAnimationFrame(update);
+
         return;
       }
 
-      // Сброс блокировок сторон при изменении
-      // размеров окна или ориентации устройства.
+      const projectionChanged =
+        hasProjectionChanged(
+          projection,
+          lastLayoutProjectionRef.current,
+        );
 
-      const previousViewport =
-        lastViewportRef.current;
+      const shouldUpdateLayout =
+        layoutDirtyRef.current ||
+        (
+          projectionChanged &&
+          timestamp - lastLayoutTime >=
+            LAYOUT_UPDATE_INTERVAL
+        );
 
-      if (
-        Math.abs(previousViewport.width - width) > 2 ||
-        Math.abs(previousViewport.height - height) > 2
-      ) {
-        sideLockRef.current.clear();
-        lastViewportRef.current = viewport;
+      if (shouldUpdateLayout) {
+        calculateLayout(
+          projection,
+          viewport,
+        );
+
+        lastLayoutProjectionRef.current =
+          projection;
+
+        lastLayoutTime = timestamp;
+
+        layoutDirtyRef.current = false;
       }
 
-      // Если открыта модальная мобильная шторка,
-      // скрываем подписи, чтобы они не мешали диалогу.
-
-      const dialogOpen = Boolean(
-        document.querySelector(
-          '[role="dialog"][aria-modal="true"]',
-        ),
-      );
-
-      if (dialogOpen) {
-        hideAll();
-
-        frameId = requestAnimationFrame(update);
-        return;
-      }
-
-      const mobile = isMobileRef.current;
-
-      const padding = mobile
-        ? MOBILE_PADDING
-        : DESKTOP_PADDING;
-
-      const obstacles = getObstacleRects();
-
-      obstaclesRef.current = obstacles;
-
-      const projectionMap = new Map(
-        projection.zones.map((zone) => [
-          zone.zoneId,
-          zone,
-        ]),
-      );
-
-      // Границы области, которую занимает модель.
-
-      const modelRect = getModelRect(
-        projection.zones,
-        viewport,
-      );
-
-      const visibleIds = new Set<string>();
-
-      currentProps.zones.forEach(({ zone }) => {
-        if (currentProps.visibility.get(zone.id)) {
-          visibleIds.add(zone.id);
-        }
-      });
-
-      // Удаляем блокировки скрытых зон.
-
-      Array.from(sideLockRef.current.keys()).forEach(
-        (zoneId) => {
-          if (!visibleIds.has(zoneId)) {
-            sideLockRef.current.delete(zoneId);
-          }
-        },
-      );
-
-      // ===================================================
-      // FIXED AND AUTOMATIC LABELS
-      // ===================================================
-
-      const fixedItems: {
-        zoneId: string;
-        rect: Rect;
-        center: { x: number; y: number };
-      }[] = [];
-
-      const autoItems: {
-        zoneId: string;
-        w: number;
-        h: number;
-        center: { x: number; y: number };
-      }[] = [];
-
-      currentProps.zones.forEach(({ zone }) => {
-        if (!visibleIds.has(zone.id)) {
-          return;
-        }
-
-        const projected =
-          projectionMap.get(zone.id);
-
-        if (!projected) {
-          return;
-        }
-
-        const element =
-          labelElsRef.current.get(zone.id);
-
-        if (!element) {
-          return;
-        }
-
-        const labelWidth = Math.min(
-          element.offsetWidth || 130,
-          width - padding * 2,
-        );
-
-        const labelHeight =
-          element.offsetHeight || 24;
-
-        const activeDrag = dragRef.current;
-
-        // Сохранённые координаты используем на десктопе.
-        // На мобильном экране автоматически размещаем
-        // подписи заново, чтобы не переносить старые
-        // координаты с широкого монитора.
-
-        const storedPosition =
-          !mobile
-            ? currentProps.labelPositions.get(zone.id)
-            : undefined;
-
-        const draggedPosition =
-          activeDrag?.zoneId === zone.id
-            ? dragPosRef.current
-            : null;
-
-        const fixedPosition =
-          draggedPosition || storedPosition;
-
-        if (fixedPosition) {
-          fixedItems.push({
-            zoneId: zone.id,
-            rect: {
-              x: fixedPosition.x,
-              y: fixedPosition.y,
-              w: labelWidth,
-              h: labelHeight,
-            },
-            center: projected.center,
-          });
-        } else {
-          autoItems.push({
-            zoneId: zone.id,
-            w: labelWidth,
-            h: labelHeight,
-            center: projected.center,
-          });
-        }
-      });
-
-      // ===================================================
-      // PLACE FIXED LABELS
-      // ===================================================
-
-      const newLayout =
-        new Map<string, LayoutItem>();
-
-      const occupied: Rect[] = [
-        modelRect,
-        ...obstacles,
-      ];
-
-      const fixedObstacles = [
-        ...obstacles,
-      ];
-
-      fixedItems.forEach(
-        ({ zoneId, rect, center }) => {
-          const pushed = pushOutRect(
-            rect,
-            fixedObstacles,
-            width,
-            height,
-            padding,
-          );
-
-          const item: LayoutItem = {
-            ...pushed,
-            anchor: nearestEdgePoint(center, pushed),
-          };
-
-          newLayout.set(zoneId, item);
-
-          occupied.push(pushed);
-          fixedObstacles.push(pushed);
-        },
-      );
-
-      // ===================================================
-      // PLACE AUTOMATIC LABELS
-      // ===================================================
-
-      autoItems.forEach((item) => {
-        let side =
-          sideLockRef.current.get(item.zoneId);
-
-        if (!side) {
-          side = pickSide(
-            item.center,
-            modelRect,
-            obstacles,
-            width,
-            mobile,
-          );
-
-          sideLockRef.current.set(
-            item.zoneId,
-            side,
-          );
-        }
-
-        let position = findSidePlacement(
-          side,
-          item,
-          modelRect,
-          occupied,
-          width,
-          height,
-          mobile,
-        );
-
-        // Если выбранная сторона занята,
-        // пробуем противоположную.
-
-        if (!position) {
-          const oppositeSide: Side =
-            side === 'left'
-              ? 'right'
-              : 'left';
-
-          position = findSidePlacement(
-            oppositeSide,
-            item,
-            modelRect,
-            occupied,
-            width,
-            height,
-            mobile,
-          );
-
-          if (position) {
-            side = oppositeSide;
-
-            sideLockRef.current.set(
-              item.zoneId,
-              side,
-            );
-          }
-        }
-
-        // Последний вариант: размещение без учёта модели.
-        // Это особенно важно для узких телефонов,
-        // где свободного пространства по бокам нет.
-
-        if (!position) {
-          const sideX =
-            side === 'left'
-              ? padding
-              : width - item.w - padding;
-
-          position = pushOutRect(
-            {
-              x: sideX,
-              y: item.center.y - item.h / 2,
-              w: item.w,
-              h: item.h,
-            },
-            [
-              ...occupied.filter(
-                (rect) => rect !== modelRect,
-              ),
-            ],
-            width,
-            height,
-            padding,
-          );
-        }
-
-        const layoutItem: LayoutItem = {
-          ...position,
-          anchor: nearestEdgePoint(
-            item.center,
-            position,
-          ),
-        };
-
-        newLayout.set(
-          item.zoneId,
-          layoutItem,
-        );
-
-        occupied.push(position);
-      });
-
-      // ===================================================
-      // APPLY LAYOUT TO DOM
-      // ===================================================
-
-      layoutRef.current = newLayout;
-
-      currentProps.zones.forEach(({ zone }) => {
-        const element =
-          labelElsRef.current.get(zone.id);
-
-        const layout =
-          newLayout.get(zone.id);
-
-        if (element) {
-          if (layout && visibleIds.has(zone.id)) {
-            element.style.transform =
-              `translate3d(${layout.x}px, ${layout.y}px, 0)`;
-
-            element.style.display = 'block';
-          } else {
-            element.style.display = 'none';
-          }
-        }
-
-        const lines =
-          lineElsRef.current.get(zone.id) ?? [];
-
-        const projected =
-          projectionMap.get(zone.id);
-
-        if (layout && projected) {
-          lines.forEach((line, index) => {
-            const marker =
-              projected.markers[index];
-
-            if (!line || !marker) {
-              return;
-            }
-
-            line.setAttribute(
-              'x1',
-              String(marker.x),
-            );
-
-            line.setAttribute(
-              'y1',
-              String(marker.y),
-            );
-
-            line.setAttribute(
-              'x2',
-              String(layout.anchor.x),
-            );
-
-            line.setAttribute(
-              'y2',
-              String(layout.anchor.y),
-            );
-
-            line.style.display = '';
-          });
-        } else {
-          lines.forEach((line) => {
-            if (line) {
-              line.style.display = 'none';
-            }
-          });
-        }
-      });
+      // Линии обновляются каждый кадр,
+      // но поиск DOM-элементов и расчёт столкновений
+      // не выполняются каждый раз.
+
+      updateLines(projection);
 
       frameId = requestAnimationFrame(update);
     };
@@ -1064,6 +1336,7 @@ export const LabelsOverlay = (
 
     return () => {
       disposed = true;
+
       cancelAnimationFrame(frameId);
     };
   }, [projectionRef]);
@@ -1080,6 +1353,16 @@ export const LabelsOverlay = (
       return;
     }
 
+    if (
+      !event.isPrimary ||
+      (
+        event.pointerType === 'mouse' &&
+        event.button !== 0
+      )
+    ) {
+      return;
+    }
+
     const layout =
       layoutRef.current.get(zoneId);
 
@@ -1093,12 +1376,15 @@ export const LabelsOverlay = (
     dragRef.current = {
       zoneId,
       pointerId: event.pointerId,
+
       startX: event.clientX,
       startY: event.clientY,
+
       origX: layout.x,
       origY: layout.y,
-      w: layout.w,
-      h: layout.h,
+
+      width: layout.w,
+      height: layout.h,
     };
 
     dragPosRef.current = {
@@ -1111,10 +1397,14 @@ export const LabelsOverlay = (
         event.pointerId,
       );
     } catch {
-      // Pointer capture может быть недоступен
-      // в отдельных старых браузерах.
+      dragRef.current = null;
+      dragPosRef.current = null;
     }
   };
+
+  // =======================================================
+  // POINTER MOVE
+  // =======================================================
 
   const handlePointerMove = (
     event: ReactPointerEvent<HTMLDivElement>,
@@ -1129,6 +1419,7 @@ export const LabelsOverlay = (
     }
 
     event.preventDefault();
+    event.stopPropagation();
 
     const viewport = viewportRef.current;
 
@@ -1146,8 +1437,8 @@ export const LabelsOverlay = (
       {
         x: rawX,
         y: rawY,
-        w: drag.w,
-        h: drag.h,
+        w: drag.width,
+        h: drag.height,
       },
       obstaclesRef.current,
       viewport.width,
@@ -1159,7 +1450,47 @@ export const LabelsOverlay = (
       x: position.x,
       y: position.y,
     };
+
+    // Мгновенное обновление положения подписи.
+
+    const element =
+      labelElsRef.current.get(drag.zoneId);
+
+    if (element) {
+      element.style.transform =
+        `translate3d(${position.x}px, ${position.y}px, 0)`;
+    }
+
+    // Одновременно обновляем линию связи.
+
+    const projected =
+      projectionRef.current.zones.find(
+        (zone) => zone.zoneId === drag.zoneId,
+      );
+
+    if (projected) {
+      const layout = layoutRef.current.get(
+        drag.zoneId,
+      );
+
+      if (layout) {
+        layoutRef.current.set(
+          drag.zoneId,
+          {
+            ...position,
+            anchor: nearestEdgePoint(
+              projected.center,
+              position,
+            ),
+          },
+        );
+      }
+    }
   };
+
+  // =======================================================
+  // END DRAGGING
+  // =======================================================
 
   const handlePointerUp = (
     event: ReactPointerEvent<HTMLDivElement>,
@@ -1192,7 +1523,7 @@ export const LabelsOverlay = (
         );
       }
     } catch {
-      // Безопасное завершение перетаскивания.
+      // Указатель мог быть освобождён браузером.
     }
 
     if (position) {
@@ -1201,6 +1532,16 @@ export const LabelsOverlay = (
         position,
       );
     }
+  };
+
+  // =======================================================
+  // CANCEL DRAGGING
+  // =======================================================
+
+  const handlePointerCancel = (
+    event: ReactPointerEvent<HTMLDivElement>,
+  ) => {
+    handlePointerUp(event);
   };
 
   // =======================================================
@@ -1213,9 +1554,13 @@ export const LabelsOverlay = (
     left: 0,
     top: 0,
 
-    display: 'none',
+    display: 'block',
+
+    visibility: 'hidden',
 
     boxSizing: 'border-box',
+
+    width: 'max-content',
 
     maxWidth: isMobile
       ? `min(${MOBILE_MAX_WIDTH}px, calc(44vw - 8px))`
@@ -1248,9 +1593,7 @@ export const LabelsOverlay = (
 
     textTransform: 'uppercase',
 
-    whiteSpace: isMobile
-      ? 'normal'
-      : 'nowrap',
+    whiteSpace: 'normal',
 
     overflowWrap: 'anywhere',
 
@@ -1298,22 +1641,16 @@ export const LabelsOverlay = (
 
         zIndex: 90,
       }}
+      role="group"
       aria-label="Подписи зон риска"
     >
       {/* ===============================================
-          CONNECTION LINES
+          SVG CONNECTION LINES
           =============================================== */}
 
       <svg
         width="100%"
         height="100%"
-        viewBox={
-          viewportRef.current.width > 0 &&
-          viewportRef.current.height > 0
-            ? `0 0 ${viewportRef.current.width} ${viewportRef.current.height}`
-            : undefined
-        }
-        preserveAspectRatio="none"
         style={{
           position: 'absolute',
           inset: 0,
@@ -1392,6 +1729,7 @@ export const LabelsOverlay = (
 
               color,
             }}
+            data-zone-id={zone.id}
             aria-label={`${zone.label}: ${risk.percentage}%`}
             title={`${zone.label}: ${risk.percentage}%`}
             onPointerDown={(event) =>
@@ -1399,7 +1737,8 @@ export const LabelsOverlay = (
             }
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
-            onPointerCancel={handlePointerUp}
+            onPointerCancel={handlePointerCancel}
+            onLostPointerCapture={handlePointerCancel}
           >
             {zone.label} · {risk.percentage}%
           </div>

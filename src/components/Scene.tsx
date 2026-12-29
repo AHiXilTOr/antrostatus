@@ -1,5 +1,3 @@
-// src/components/Scene.tsx
-
 import {
   useMemo,
   useLayoutEffect,
@@ -140,7 +138,8 @@ const calculateModelTransform = (
       THREE.MathUtils.degToRad(CAMERA_FOV / 2),
     );
 
-  const visibleWidth = visibleHeight * Math.max(aspect, 0.1);
+  const visibleWidth =
+    visibleHeight * Math.max(aspect, 0.1);
 
   const portrait =
     aspect < PORTRAIT_ASPECT_BREAKPOINT;
@@ -156,9 +155,6 @@ const calculateModelTransform = (
   const targetWidth =
     visibleWidth * MODEL_FILL_WIDTH;
 
-  // Модель должна помещаться одновременно
-  // по вертикали и горизонтали.
-
   const heightScale = targetHeight / safeHeight;
   const widthScale = targetWidth / safeWidth;
 
@@ -166,9 +162,6 @@ const calculateModelTransform = (
     heightScale,
     widthScale,
   );
-
-  // На телефонах оставляем больше места снизу,
-  // чтобы модель не перекрывалась мобильной навигацией.
 
   const floorOffset =
     visibleHeight *
@@ -395,6 +388,254 @@ const buildNerveGeometry = (
   );
 
   return geometry;
+};
+
+// =========================================================
+// UPDATE ZONE POINT POSITIONS
+// =========================================================
+
+// ВАЖНО:
+// Сама формула преобразования координат сохранена.
+// Она используется одновременно для цветной подсветки
+// и внешних маркеров.
+//
+// Не меняем координаты из zones.ts и не перемещаем точки.
+
+const updatePointPositions = (
+  clonedScene: THREE.Group,
+  pointSources: {
+    zoneId: string;
+    pos: [number, number, number];
+    radius: number;
+  }[],
+  scale: number,
+  groupY: number,
+) => {
+  clonedScene.updateMatrixWorld(true);
+
+  const worldPosition = new THREE.Vector3();
+  const inverseMatrix = new THREE.Matrix4();
+
+  clonedScene.traverse((child) => {
+    const mesh = child as THREE.Mesh;
+
+    if (!mesh.isMesh) {
+      return;
+    }
+
+    mesh.updateWorldMatrix(true, false);
+
+    inverseMatrix.copy(mesh.matrixWorld).invert();
+
+    const material =
+      mesh.material as THREE.MeshStandardMaterial;
+
+    const uniforms = material?.userData?.zoneUniforms as
+      | ZoneUniforms
+      | undefined;
+
+    if (!uniforms) {
+      return;
+    }
+
+    for (
+      let index = 0;
+      index < pointSources.length;
+      index++
+    ) {
+      const source = pointSources[index];
+
+      worldPosition.set(
+        source.pos[0] * scale,
+        groupY + source.pos[1] * scale,
+        source.pos[2] * scale,
+      );
+
+      worldPosition.applyMatrix4(inverseMatrix);
+
+      uniforms.uPointPos.value[index].copy(
+        worldPosition,
+      );
+    }
+  });
+};
+
+// =========================================================
+// CREATE ZONE MATERIAL
+// =========================================================
+
+const createZoneMaterial = (
+  pointSources: {
+    zoneId: string;
+    pos: [number, number, number];
+    radius: number;
+  }[],
+): THREE.MeshStandardMaterial => {
+  const pointCount = pointSources.length;
+
+  // Uniform-массивы создаются один раз
+  // и переиспользуются при изменении состояния.
+
+  const uPointPos: ZoneUniforms['uPointPos'] = {
+    value: pointSources.map(
+      () => new THREE.Vector3(),
+    ),
+  };
+
+  const uPointRadius: ZoneUniforms['uPointRadius'] = {
+    value: pointSources.map(
+      (source) => source.radius,
+    ),
+  };
+
+  const uPointColor: ZoneUniforms['uPointColor'] = {
+    value: pointSources.map(
+      () => new THREE.Vector3(0, 0, 0),
+    ),
+  };
+
+  const uPointActive: ZoneUniforms['uPointActive'] = {
+    value: new Array(pointCount).fill(0),
+  };
+
+  const zoneUniforms: ZoneUniforms = {
+    uPointPos,
+    uPointRadius,
+    uPointColor,
+    uPointActive,
+  };
+
+  const material = new THREE.MeshStandardMaterial({
+    color: MODEL_COLOR_LIGHT,
+    metalness: MATERIAL_LIGHT.metalness,
+    roughness: MATERIAL_LIGHT.roughness,
+    envMapIntensity: MATERIAL_LIGHT.envMapIntensity,
+    emissive: new THREE.Color('#000000'),
+    emissiveIntensity: 0,
+  });
+
+  material.userData.zoneUniforms = zoneUniforms;
+
+  // =======================================================
+  // SHADER INJECTION
+  // =======================================================
+
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uPointPos = uPointPos;
+    shader.uniforms.uPointRadius = uPointRadius;
+    shader.uniforms.uPointColor = uPointColor;
+    shader.uniforms.uPointActive = uPointActive;
+
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `
+          #include <common>
+
+          varying vec3 vLocalPos;
+          varying vec3 vWorldNormal;
+          varying vec3 vViewDir;
+        `,
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `
+          #include <begin_vertex>
+
+          vLocalPos = position;
+
+          vWorldNormal = normalize(
+            mat3(modelMatrix) * normal
+          );
+
+          vec4 worldPos =
+            modelMatrix * vec4(position, 1.0);
+
+          vViewDir = normalize(
+            cameraPosition - worldPos.xyz
+          );
+        `,
+      );
+
+    let glowCode = '';
+
+    for (
+      let index = 0;
+      index < pointCount;
+      index++
+    ) {
+      glowCode += `
+        {
+          float d = distance(
+            vLocalPos,
+            uPointPos[${index}]
+          );
+
+          float w = smoothstep(
+            uPointRadius[${index}],
+            0.0,
+            d
+          );
+
+          w = w * w;
+
+          zoneGlow += uPointColor[${index}]
+            * (w * uPointActive[${index}]);
+        }
+      `;
+    }
+
+    shader.fragmentShader =
+      shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `
+            #include <common>
+
+            varying vec3 vLocalPos;
+            varying vec3 vWorldNormal;
+            varying vec3 vViewDir;
+
+            uniform vec3 uPointPos[${pointCount}];
+            uniform float uPointRadius[${pointCount}];
+            uniform vec3 uPointColor[${pointCount}];
+            uniform float uPointActive[${pointCount}];
+          `,
+        )
+        .replace(
+          '#include <emissivemap_fragment>',
+          `
+            #include <emissivemap_fragment>
+
+            vec3 zoneGlow = vec3(0.0);
+
+            ${glowCode}
+
+            float fresnel = pow(
+              1.0 - max(
+                dot(
+                  normalize(vWorldNormal),
+                  normalize(vViewDir)
+                ),
+                0.0
+              ),
+              2.0
+            );
+
+            zoneGlow +=
+              vec3(1.0, 0.7, 0.25)
+              * fresnel
+              * 0.15;
+
+            totalEmissiveRadiance += zoneGlow * 1.35;
+          `,
+        );
+  };
+
+  material.customProgramCacheKey = () =>
+    `zoneGlowV2-${pointCount}`;
+
+  return material;
 };
 
 // =========================================================
@@ -664,9 +905,6 @@ export const Scene = ({
     [modelScene],
   );
 
-  const materialsRef =
-    useRef<THREE.Material[]>([]);
-
   // =======================================================
   // MODEL SCALING
   // =======================================================
@@ -739,12 +977,13 @@ export const Scene = ({
   }, []);
 
   // =======================================================
-  // MATERIALS AND SHADERS
+  // CREATE MATERIALS AND SHADERS
   // =======================================================
 
-  useLayoutEffect(() => {
-    clonedScene.updateMatrixWorld(true);
+  // Этот эффект больше не зависит от scale и groupY.
+  // Материалы и шейдеры создаются один раз на экземпляр модели.
 
+  useLayoutEffect(() => {
     const createdMaterials: THREE.Material[] = [];
 
     clonedScene.traverse((child) => {
@@ -754,185 +993,8 @@ export const Scene = ({
         return;
       }
 
-      mesh.updateWorldMatrix(true, false);
-
-      const inverseMatrix =
-        mesh.matrixWorld.clone().invert();
-
-      const localPositions = pointSources.map(
-        (source) => {
-          const worldPosition = new THREE.Vector3(
-            source.pos[0] * scale,
-            groupY + source.pos[1] * scale,
-            source.pos[2] * scale,
-          );
-
-          return worldPosition.applyMatrix4(
-            inverseMatrix,
-          );
-        },
-      );
-
-      const uPointPos: ZoneUniforms['uPointPos'] = {
-        value: localPositions,
-      };
-
-      const uPointRadius: ZoneUniforms['uPointRadius'] = {
-        value: pointSources.map(
-          (source) => source.radius,
-        ),
-      };
-
-      const uPointColor: ZoneUniforms['uPointColor'] = {
-        value: pointSources.map(
-          () => new THREE.Vector3(0, 0, 0),
-        ),
-      };
-
-      const uPointActive: ZoneUniforms['uPointActive'] = {
-        value: new Array(
-          pointSources.length,
-        ).fill(0),
-      };
-
-      const zoneUniforms: ZoneUniforms = {
-        uPointPos,
-        uPointRadius,
-        uPointColor,
-        uPointActive,
-      };
-
       const material =
-        new THREE.MeshStandardMaterial({
-          color: MODEL_COLOR_LIGHT,
-          metalness: MATERIAL_LIGHT.metalness,
-          roughness: MATERIAL_LIGHT.roughness,
-          envMapIntensity:
-            MATERIAL_LIGHT.envMapIntensity,
-          emissive: new THREE.Color('#000000'),
-          emissiveIntensity: 0,
-        });
-
-      material.userData.zoneUniforms =
-        zoneUniforms;
-
-      material.onBeforeCompile = (shader) => {
-        shader.uniforms.uPointPos = uPointPos;
-        shader.uniforms.uPointRadius = uPointRadius;
-        shader.uniforms.uPointColor = uPointColor;
-        shader.uniforms.uPointActive = uPointActive;
-
-        const pointCount =
-          pointSources.length;
-
-        shader.vertexShader = shader.vertexShader
-          .replace(
-            '#include <common>',
-            `
-              #include <common>
-
-              varying vec3 vLocalPos;
-              varying vec3 vWorldNormal;
-              varying vec3 vViewDir;
-            `,
-          )
-          .replace(
-            '#include <begin_vertex>',
-            `
-              #include <begin_vertex>
-
-              vLocalPos = position;
-
-              vWorldNormal = normalize(
-                mat3(modelMatrix) * normal
-              );
-
-              vec4 worldPos =
-                modelMatrix * vec4(position, 1.0);
-
-              vViewDir = normalize(
-                cameraPosition - worldPos.xyz
-              );
-            `,
-          );
-
-        let glowCode = '';
-
-        for (
-          let index = 0;
-          index < pointCount;
-          index++
-        ) {
-          glowCode += `
-            {
-              float d = distance(
-                vLocalPos,
-                uPointPos[${index}]
-              );
-
-              float w = smoothstep(
-                uPointRadius[${index}],
-                0.0,
-                d
-              );
-
-              w = w * w;
-
-              zoneGlow += uPointColor[${index}]
-                * (w * uPointActive[${index}]);
-            }
-          `;
-        }
-
-        shader.fragmentShader =
-          shader.fragmentShader
-            .replace(
-              '#include <common>',
-              `
-                #include <common>
-
-                varying vec3 vLocalPos;
-                varying vec3 vWorldNormal;
-                varying vec3 vViewDir;
-
-                uniform vec3 uPointPos[${pointCount}];
-                uniform float uPointRadius[${pointCount}];
-                uniform vec3 uPointColor[${pointCount}];
-                uniform float uPointActive[${pointCount}];
-              `,
-            )
-            .replace(
-              '#include <emissivemap_fragment>',
-              `
-                #include <emissivemap_fragment>
-
-                vec3 zoneGlow = vec3(0.0);
-
-                ${glowCode}
-
-                float fresnel = pow(
-                  1.0 - max(
-                    dot(
-                      normalize(vWorldNormal),
-                      normalize(vViewDir)
-                    ),
-                    0.0
-                  ),
-                  2.0
-                );
-
-                zoneGlow +=
-                  vec3(1.0, 0.7, 0.25)
-                  * fresnel
-                  * 0.15;
-
-                totalEmissiveRadiance += zoneGlow * 1.35;
-              `,
-            );
-      };
-
-      material.customProgramCacheKey = () =>
-        `zoneGlowV2-${pointSources.length}`;
+        createZoneMaterial(pointSources);
 
       mesh.material = material;
 
@@ -942,15 +1004,32 @@ export const Scene = ({
       createdMaterials.push(material);
     });
 
-    materialsRef.current = createdMaterials;
-
     return () => {
       createdMaterials.forEach((material) => {
         material.dispose();
       });
-
-      materialsRef.current = [];
     };
+  }, [
+    clonedScene,
+    pointSources,
+  ]);
+
+  // =======================================================
+  // UPDATE POINT POSITIONS
+  // =======================================================
+
+  // При изменении ориентации или масштаба обновляем
+  // координаты в uniform-массивах существующих материалов.
+  //
+  // Новые материалы и шейдеры не создаются.
+
+  useLayoutEffect(() => {
+    updatePointPositions(
+      clonedScene,
+      pointSources,
+      scale,
+      groupY,
+    );
   }, [
     clonedScene,
     pointSources,
@@ -959,7 +1038,7 @@ export const Scene = ({
   ]);
 
   // =======================================================
-  // THEME AND ACTIVE ZONES
+  // UPDATE THEME
   // =======================================================
 
   useLayoutEffect(() => {
@@ -984,20 +1063,45 @@ export const Scene = ({
       const material =
         mesh.material as THREE.MeshStandardMaterial;
 
-      if (material) {
-        material.color.set(baseColor);
-
-        material.metalness =
-          materialSettings.metalness;
-
-        material.roughness =
-          materialSettings.roughness;
-
-        material.envMapIntensity =
-          materialSettings.envMapIntensity;
-
-        material.needsUpdate = true;
+      if (!material) {
+        return;
       }
+
+      material.color.set(baseColor);
+
+      material.metalness =
+        materialSettings.metalness;
+
+      material.roughness =
+        materialSettings.roughness;
+
+      material.envMapIntensity =
+        materialSettings.envMapIntensity;
+
+      // needsUpdate не нужен: цвет, metalness и roughness
+      // обновляются без повторной компиляции шейдера.
+    });
+  }, [
+    clonedScene,
+    resolvedTheme,
+  ]);
+
+  // =======================================================
+  // UPDATE ACTIVE ZONE UNIFORMS
+  // =======================================================
+
+  useLayoutEffect(() => {
+    const colorScratch = new THREE.Color();
+
+    clonedScene.traverse((child) => {
+      const mesh = child as THREE.Mesh;
+
+      if (!mesh.isMesh) {
+        return;
+      }
+
+      const material =
+        mesh.material as THREE.MeshStandardMaterial;
 
       const uniforms =
         material?.userData?.zoneUniforms as
@@ -1008,34 +1112,36 @@ export const Scene = ({
         return;
       }
 
-      uniforms.uPointActive.value =
-        pointSources.map((source) =>
-          riskZones.has(source.zoneId)
-            ? 1
-            : 0,
+      for (
+        let index = 0;
+        index < pointSources.length;
+        index++
+      ) {
+        const source = pointSources[index];
+
+        const risk = riskZones.get(source.zoneId);
+
+        uniforms.uPointActive.value[index] =
+          risk ? 1 : 0;
+
+        const hex = risk
+          ? SEVERITY_COLORS[risk.severity]
+          : '#000000';
+
+        colorScratch.set(hex);
+
+        // Переиспользуем существующий Vector3.
+        // Не создаём новые массивы и объекты на каждое обновление.
+
+        uniforms.uPointColor.value[index].set(
+          colorScratch.r,
+          colorScratch.g,
+          colorScratch.b,
         );
-
-      uniforms.uPointColor.value =
-        pointSources.map((source) => {
-          const risk =
-            riskZones.get(source.zoneId);
-
-          const hex = risk
-            ? SEVERITY_COLORS[risk.severity]
-            : '#000000';
-
-          const color = new THREE.Color(hex);
-
-          return new THREE.Vector3(
-            color.r,
-            color.g,
-            color.b,
-          );
-        });
+      }
     });
   }, [
     riskZones,
-    resolvedTheme,
     clonedScene,
     pointSources,
   ]);
@@ -1050,6 +1156,9 @@ export const Scene = ({
         const worldPoints = zone.points.map(
           (point) => {
             const [x, y, z] = point.pos;
+
+            // Та же формула преобразования координат,
+            // что использовалась до оптимизации.
 
             return new THREE.Vector3(
               x * scale,
