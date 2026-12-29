@@ -1,35 +1,95 @@
-// src/hooks/useMediaQuery.ts
 import { useEffect, useState } from 'react';
 
-// брейкпоинты совпадают с media queries в CSS
-export const MOBILE_BREAKPOINT = 640;
+// =========================================================
+// RESPONSIVE BREAKPOINTS
+// =========================================================
+
+export const MOBILE_BREAKPOINT = 900;
 export const TABLET_BREAKPOINT = 1024;
 
-export const MOBILE_QUERY = `(max-width: ${MOBILE_BREAKPOINT}px)`;
-export const TABLET_QUERY = `(max-width: ${TABLET_BREAKPOINT}px)`;
+// =========================================================
+// MEDIA QUERIES
+// =========================================================
 
-export const useMediaQuery = (query: string): boolean => {
-  const [matches, setMatches] = useState(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return false;
+export const MOBILE_QUERY =
+  `(max-width: ${MOBILE_BREAKPOINT}px)`;
+
+export const TABLET_QUERY =
+  `(min-width: ${MOBILE_BREAKPOINT + 1}px) and (max-width: ${TABLET_BREAKPOINT}px)`;
+
+// =========================================================
+// MEDIA QUERY HOOK
+// =========================================================
+
+export const useMediaQuery = (
+  query: string,
+): boolean => {
+  const [matches, setMatches] = useState<boolean>(() => {
+    if (
+      typeof window === 'undefined' ||
+      typeof window.matchMedia !== 'function'
+    ) {
+      return false;
+    }
+
     return window.matchMedia(query).matches;
   });
 
   useEffect(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return;
-    const mql = window.matchMedia(query);
-    const handle = () => setMatches(mql.matches);
-    handle();
-    // Safari < 14 знает только addListener
-    if (typeof mql.addEventListener === 'function') {
-      mql.addEventListener('change', handle);
-      return () => mql.removeEventListener('change', handle);
+    if (
+      typeof window === 'undefined' ||
+      typeof window.matchMedia !== 'function'
+    ) {
+      setMatches(false);
+      return;
     }
-    mql.addListener(handle);
-    return () => mql.removeListener(handle);
+
+    const mediaQuery = window.matchMedia(query);
+
+    const handleChange = () => {
+      setMatches(mediaQuery.matches);
+    };
+
+    handleChange();
+
+    // Современные браузеры.
+
+    if (
+      typeof mediaQuery.addEventListener === 'function'
+    ) {
+      mediaQuery.addEventListener(
+        'change',
+        handleChange,
+      );
+
+      return () => {
+        mediaQuery.removeEventListener(
+          'change',
+          handleChange,
+        );
+      };
+    }
+
+    // Старые версии Safari.
+
+    mediaQuery.addListener(handleChange);
+
+    return () => {
+      mediaQuery.removeListener(handleChange);
+    };
   }, [query]);
 
   return matches;
 };
 
-export const useIsMobile = () => useMediaQuery(MOBILE_QUERY);
-export const useIsTablet = () => useMediaQuery(TABLET_QUERY);
+// =========================================================
+// DEVICE HELPERS
+// =========================================================
+
+export const useIsMobile = (): boolean => {
+  return useMediaQuery(MOBILE_QUERY);
+};
+
+export const useIsTablet = (): boolean => {
+  return useMediaQuery(TABLET_QUERY);
+};

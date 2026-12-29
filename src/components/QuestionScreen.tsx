@@ -1,109 +1,303 @@
 // src/components/QuestionScreen.tsx
-import { useEffect, useState } from 'react';
+
 import {
-  Activity, Sun, Moon, Monitor,
-  ArrowLeft, Check, RotateCcw,
-  ChevronLeft, ChevronRight,
+  useEffect,
+  useId,
+  useState,
+} from 'react';
+
+import {
+  Activity,
+  Sun,
+  Moon,
+  Monitor,
+  ArrowLeft,
+  Check,
+  RotateCcw,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
+
 import { useStore } from '../store/useStore';
+
 import {
   QUESTION_BLOCKS,
   isBlockFilled,
   getBlockProgress,
 } from '../data/questions';
-import { MobileNav, type MobileNavItem } from './MobileNav';
-import { useIsMobile } from '../hooks/useMediaQuery';
+
+import {
+  MobileNav,
+  type MobileNavItem,
+} from './MobileNav';
+
+import { useMediaQuery } from '../hooks/useMediaQuery';
+
 import styles from './QuestionScreen.module.css';
 
-export const QuestionScreen = () => {
-  const answers = useStore((s) => s.answers);
-  const selectedBlockId = useStore((s) => s.selectedBlockId);
-  const setAnswer = useStore((s) => s.setAnswer);
-  const clearAllAnswers = useStore((s) => s.clearAllAnswers);
-  const selectBlock = useStore((s) => s.selectBlock);
-  const backToBlocks = useStore((s) => s.backToBlocks);
-  const goToMain = useStore((s) => s.goToMain);
-  const themeMode = useStore((s) => s.themeMode);
-  const cycleThemeMode = useStore((s) => s.cycleThemeMode);
+// =========================================================
+// CONSTANTS
+// =========================================================
 
-  const isMobile = useIsMobile();
+const MOBILE_LAYOUT_QUERY = '(max-width: 900px)';
+
+// =========================================================
+// COMPONENT
+// =========================================================
+
+export const QuestionScreen = () => {
+  // =======================================================
+  // STORE
+  // =======================================================
+
+  const answers = useStore((state) => state.answers);
+
+  const selectedBlockId = useStore(
+    (state) => state.selectedBlockId,
+  );
+
+  const setAnswer = useStore(
+    (state) => state.setAnswer,
+  );
+
+  const clearAllAnswers = useStore(
+    (state) => state.clearAllAnswers,
+  );
+
+  const selectBlock = useStore(
+    (state) => state.selectBlock,
+  );
+
+  const backToBlocks = useStore(
+    (state) => state.backToBlocks,
+  );
+
+  const goToMain = useStore(
+    (state) => state.goToMain,
+  );
+
+  const themeMode = useStore(
+    (state) => state.themeMode,
+  );
+
+  const cycleThemeMode = useStore(
+    (state) => state.cycleThemeMode,
+  );
+
+  // =======================================================
+  // RESPONSIVE LAYOUT
+  // =======================================================
+
+  const isMobile = useMediaQuery(
+    MOBILE_LAYOUT_QUERY,
+  );
+
+  // =======================================================
+  // ACCESSIBILITY IDS
+  // =======================================================
+
+  const progressLabelId = useId();
+  const questionGroupId = useId();
+
+  // =======================================================
+  // THEME
+  // =======================================================
 
   const ThemeIcon =
-    themeMode === 'light' ? Sun : themeMode === 'dark' ? Moon : Monitor;
-  const themeTooltip =
-    themeMode === 'light' ? 'Тема: Светлая'
-    : themeMode === 'dark' ? 'Тема: Тёмная'
-    : 'Тема: Системная';
+    themeMode === 'light'
+      ? Sun
+      : themeMode === 'dark'
+        ? Moon
+        : Monitor;
 
-  const hasAnyAnswers = Object.keys(answers).length > 0;
-  const canAnalyze = QUESTION_BLOCKS.some((b) => isBlockFilled(b, answers));
+  const themeTooltip =
+    themeMode === 'light'
+      ? 'Тема: Светлая'
+      : themeMode === 'dark'
+        ? 'Тема: Тёмная'
+        : 'Тема: Системная';
+
+  // =======================================================
+  // GENERAL PROGRESS
+  // =======================================================
+
+  const hasAnyAnswers =
+    Object.keys(answers).length > 0;
+
+  const canAnalyze = QUESTION_BLOCKS.some(
+    (block) => isBlockFilled(block, answers),
+  );
+
+  // =======================================================
+  // SELECTED BLOCK
+  // =======================================================
+
   const selectedBlock = selectedBlockId
-    ? QUESTION_BLOCKS.find((b) => b.id === selectedBlockId) ?? null
+    ? QUESTION_BLOCKS.find(
+        (block) => block.id === selectedBlockId,
+      ) ?? null
     : null;
 
   const selectedBlockIndex = selectedBlock
-    ? QUESTION_BLOCKS.findIndex((b) => b.id === selectedBlock.id)
+    ? QUESTION_BLOCKS.findIndex(
+        (block) => block.id === selectedBlock.id,
+      )
     : -1;
+
   const selectedBlockFilled = selectedBlock
     ? isBlockFilled(selectedBlock, answers)
     : false;
 
+  // =======================================================
+  // CURRENT QUESTION
+  // =======================================================
+
   const [currentIndex, setCurrentIndex] = useState(0);
+
+  // При выборе блока открываем первый вопрос,
+  // на который ещё не был дан ответ.
 
   useEffect(() => {
     if (!selectedBlockId) {
       setCurrentIndex(0);
       return;
     }
-    const block = QUESTION_BLOCKS.find((b) => b.id === selectedBlockId);
+
+    const block = QUESTION_BLOCKS.find(
+      (item) => item.id === selectedBlockId,
+    );
+
     if (!block) {
       setCurrentIndex(0);
       return;
     }
-    const currentAnswers = useStore.getState().answers;
+
+    const currentAnswers =
+      useStore.getState().answers;
+
     const firstUnanswered = block.questions.findIndex(
-      (q) => currentAnswers[q.id] === undefined,
+      (question) =>
+        currentAnswers[question.id] === undefined,
     );
-    setCurrentIndex(firstUnanswered === -1 ? 0 : firstUnanswered);
+
+    setCurrentIndex(
+      firstUnanswered === -1
+        ? 0
+        : firstUnanswered,
+    );
   }, [selectedBlockId]);
 
+  // Защита индекса при изменении выбранного блока.
+
   useEffect(() => {
-    if (!selectedBlock) return;
-    const len = selectedBlock.questions.length;
-    if (currentIndex < 0) setCurrentIndex(0);
-    else if (currentIndex >= len) setCurrentIndex(Math.max(0, len - 1));
+    if (!selectedBlock) {
+      setCurrentIndex(0);
+      return;
+    }
+
+    const length = selectedBlock.questions.length;
+
+    if (length === 0) {
+      setCurrentIndex(0);
+      return;
+    }
+
+    if (currentIndex < 0) {
+      setCurrentIndex(0);
+      return;
+    }
+
+    if (currentIndex >= length) {
+      setCurrentIndex(length - 1);
+    }
   }, [selectedBlock, currentIndex]);
 
-  const totalQuestions = selectedBlock ? selectedBlock.questions.length : 0;
+  const totalQuestions =
+    selectedBlock?.questions.length ?? 0;
+
   const currentQuestion = selectedBlock
     ? selectedBlock.questions[currentIndex] ?? null
     : null;
-  const currentAnswer = currentQuestion ? answers[currentQuestion.id] : undefined;
-  const currentAnswered = currentAnswer !== undefined;
+
+  const currentAnswer = currentQuestion
+    ? answers[currentQuestion.id]
+    : undefined;
+
+  const currentAnswered =
+    currentAnswer !== undefined;
+
   const isFirst = currentIndex === 0;
-  const isLast = totalQuestions > 0 && currentIndex === totalQuestions - 1;
+
+  const isLast =
+    totalQuestions > 0 &&
+    currentIndex === totalQuestions - 1;
+
   const answeredCount = selectedBlock
-    ? selectedBlock.questions.filter((q) => answers[q.id] !== undefined).length
+    ? selectedBlock.questions.filter(
+        (question) =>
+          answers[question.id] !== undefined,
+      ).length
     : 0;
 
+  // =======================================================
+  // NAVIGATION BETWEEN QUESTIONS
+  // =======================================================
+
   const goPrev = () => {
-    if (isFirst) return;
-    setCurrentIndex((i) => Math.max(0, i - 1));
+    if (isFirst) {
+      return;
+    }
+
+    setCurrentIndex((index) =>
+      Math.max(0, index - 1),
+    );
   };
 
   const goNext = () => {
-    if (isLast || !currentAnswered) return;
-    setCurrentIndex((i) => Math.min(totalQuestions - 1, i + 1));
+    if (isLast || !currentAnswered) {
+      return;
+    }
+
+    setCurrentIndex((index) =>
+      Math.min(totalQuestions - 1, index + 1),
+    );
   };
 
-  const handleSelectOption = (optionId: string) => {
-    if (!currentQuestion) return;
-    const wasAnswered = currentQuestion.id in answers;
-    setAnswer(currentQuestion.id, optionId);
+  // =======================================================
+  // ANSWER SELECTION
+  // =======================================================
+
+  const handleSelectOption = (
+    optionId: string,
+  ) => {
+    if (!currentQuestion) {
+      return;
+    }
+
+    const wasAnswered =
+      answers[currentQuestion.id] !== undefined;
+
+    setAnswer(
+      currentQuestion.id,
+      optionId,
+    );
+
+    // После первого ответа автоматически
+    // переходим к следующему вопросу.
+    //
+    // При изменении уже выбранного ответа
+    // остаёмся на текущем вопросе.
+
     if (!wasAnswered && !isLast) {
-      setCurrentIndex((i) => Math.min(totalQuestions - 1, i + 1));
+      setCurrentIndex((index) =>
+        Math.min(totalQuestions - 1, index + 1),
+      );
     }
   };
+
+  // =======================================================
+  // MOBILE NAVIGATION
+  // =======================================================
 
   const mobileNavItems: MobileNavItem[] = [
     {
@@ -120,105 +314,247 @@ export const QuestionScreen = () => {
     },
   ];
 
+  // =======================================================
+  // DYNAMIC MOBILE SPACING
+  // =======================================================
+
+  const mobileScreenStyle = isMobile
+    ? {
+        paddingTop:
+          'max(1rem, env(safe-area-inset-top, 0px))',
+
+        paddingRight:
+          'max(0.875rem, env(safe-area-inset-right, 0px))',
+
+        paddingBottom:
+          'calc(5.5rem + env(safe-area-inset-bottom, 0px))',
+
+        paddingLeft:
+          'max(0.875rem, env(safe-area-inset-left, 0px))',
+      }
+    : undefined;
+
+  // =======================================================
+  // PROGRESS PERCENTAGE
+  // =======================================================
+
+  const progressPercentage =
+    totalQuestions > 0
+      ? (answeredCount / totalQuestions) * 100
+      : 0;
+
+  // =======================================================
+  // RENDER
+  // =======================================================
+
   return (
     <>
+      {/* ================================================
+          DESKTOP NAVIGATION
+          ================================================ */}
+
       {!isMobile && (
-        <div className={styles.navPanel}>
+        <div
+          className={styles.navPanel}
+          data-panel="true"
+        >
           <div className={styles.iconColumn}>
             <button
+              type="button"
               className={styles.iconBtn}
               onClick={goToMain}
-              aria-label="К анализу"
+              aria-label="Перейти к анализу"
             >
               <Activity size="1.375rem" />
-              <span className={styles.tooltip}>К анализу</span>
+
+              <span className={styles.tooltip}>
+                К анализу
+              </span>
             </button>
+
             <button
+              type="button"
               className={styles.iconBtn}
               onClick={cycleThemeMode}
               aria-label={themeTooltip}
             >
               <ThemeIcon size="1.375rem" />
-              <span className={styles.tooltip}>{themeTooltip}</span>
+
+              <span className={styles.tooltip}>
+                {themeTooltip}
+              </span>
             </button>
           </div>
         </div>
       )}
 
-      {isMobile && <MobileNav items={mobileNavItems} />}
+      {/* ================================================
+          MOBILE NAVIGATION
+          ================================================ */}
 
-      <div className={styles.questionScreen}>
+      {isMobile && (
+        <MobileNav items={mobileNavItems} />
+      )}
+
+      {/* ================================================
+          MAIN QUESTION SCREEN
+          ================================================ */}
+
+      <main
+        className={styles.questionScreen}
+        style={mobileScreenStyle}
+      >
+        {/* ============================================
+            BLOCK SELECTION SCREEN
+            ============================================ */}
+
         {!selectedBlock ? (
-          <div className={styles.choiceScreen}>
-            <div className={styles.header}>
+          <section className={styles.choiceScreen}>
+            {/* HEADER */}
+
+            <header className={styles.header}>
               <div className={styles.titleRow}>
-                <h1 className={styles.title}>АНТРОСТАТУС</h1>
+                <h1 className={styles.title}>
+                  АНТРОСТАТУС
+                </h1>
               </div>
+
               <p className={styles.subtitle}>
-                Выберите блок вопросов, чтобы оценить риски для здоровья
+                Выберите блок вопросов, чтобы оценить
+                риски для здоровья
               </p>
-            </div>
+            </header>
+
+            {/* QUESTION BLOCKS */}
 
             <div className={styles.blockCards}>
-              {QUESTION_BLOCKS.map((block, index) => {
-                const { answered, total } = getBlockProgress(block, answers);
-                const filled = isBlockFilled(block, answers);
-                const Icon = block.icon;
-                return (
-                  <button
-                    key={block.id}
-                    className={`${styles.blockCard} ${filled ? styles.blockCardFilled : ''}`}
-                    onClick={() => selectBlock(block.id)}
-                  >
-                    <div className={styles.blockCardHeader}>
-                      <span className={styles.blockCardIcon}>
-                        <Icon size="1.5rem" />
-                      </span>
-                      {filled && (
-                        <span className={styles.blockCardDone}>
-                          <Check size="1rem" />
+              {QUESTION_BLOCKS.map(
+                (block, index) => {
+                  const {
+                    answered,
+                    total,
+                  } = getBlockProgress(
+                    block,
+                    answers,
+                  );
+
+                  const filled = isBlockFilled(
+                    block,
+                    answers,
+                  );
+
+                  const Icon = block.icon;
+
+                  const descriptionId =
+                    `block-description-${block.id}`;
+
+                  return (
+                    <button
+                      key={block.id}
+                      type="button"
+                      className={[
+                        styles.blockCard,
+                        filled
+                          ? styles.blockCardFilled
+                          : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' ')}
+                      onClick={() =>
+                        selectBlock(block.id)
+                      }
+                      aria-describedby={descriptionId}
+                    >
+                      {/* CARD HEADER */}
+
+                      <div className={styles.blockCardHeader}>
+                        <span
+                          className={styles.blockCardIcon}
+                          aria-hidden="true"
+                        >
+                          <Icon size="1.5rem" />
                         </span>
-                      )}
-                    </div>
-                    <div className={styles.blockCardTitle}>
-                      <span
-                        style={{
-                          color: 'var(--accent-cyan)',
-                          marginRight: '0.375rem',
-                          fontFamily: "'Share Tech Mono', monospace",
-                        }}
+
+                        {filled && (
+                          <span
+                            className={styles.blockCardDone}
+                            aria-label="Блок заполнен"
+                          >
+                            <Check size="1rem" />
+                          </span>
+                        )}
+                      </div>
+
+                      {/* CARD TITLE */}
+
+                      <div
+                        className={styles.blockCardTitle}
                       >
-                        {index}
-                      </span>
-                      {block.title}
-                    </div>
-                    <div className={styles.blockCardDesc}>{block.description}</div>
-                    <div className={styles.blockCardFooter}>
-                      <span className={styles.blockCardProgress}>
-                        {answered}/{total}
-                      </span>
-                      <span className={styles.blockCardEnter}>
-                        ВОЙТИ →
-                      </span>
-                    </div>
-                  </button>
-                );
-              })}
+                        <span
+                          style={{
+                            color: 'var(--accent-cyan)',
+                            marginRight: '0.375rem',
+                            fontFamily:
+                              "'Share Tech Mono', monospace",
+                          }}
+                        >
+                          {index}
+                        </span>
+
+                        {block.title}
+                      </div>
+
+                      {/* CARD DESCRIPTION */}
+
+                      <div
+                        id={descriptionId}
+                        className={styles.blockCardDesc}
+                      >
+                        {block.description}
+                      </div>
+
+                      {/* CARD FOOTER */}
+
+                      <div
+                        className={styles.blockCardFooter}
+                      >
+                        <span
+                          className={styles.blockCardProgress}
+                        >
+                          {answered}/{total}
+                        </span>
+
+                        <span
+                          className={styles.blockCardEnter}
+                        >
+                          ВОЙТИ →
+                        </span>
+                      </div>
+                    </button>
+                  );
+                },
+              )}
             </div>
+
+            {/* GENERAL ACTIONS */}
 
             {(hasAnyAnswers || canAnalyze) && (
               <div className={styles.footer}>
                 {hasAnyAnswers && (
                   <button
+                    type="button"
                     className={styles.resetBtn}
                     onClick={clearAllAnswers}
                   >
                     <RotateCcw size="0.875rem" />
+
                     СБРОСИТЬ ВСЕ ОТВЕТЫ
                   </button>
                 )}
+
                 {canAnalyze && (
                   <button
+                    type="button"
                     className={styles.analyzeBtn}
                     onClick={goToMain}
                   >
@@ -227,68 +563,157 @@ export const QuestionScreen = () => {
                 )}
               </div>
             )}
-          </div>
+          </section>
         ) : (
-          <div className={styles.blockScreen}>
-            <div className={styles.header}>
+          /* ============================================
+             SELECTED BLOCK SCREEN
+             ============================================ */
+
+          <section className={styles.blockScreen}>
+            {/* BLOCK HEADER */}
+
+            <header className={styles.header}>
               <h1 className={styles.title}>
-                {selectedBlockIndex >= 0 ? `${selectedBlockIndex}. ` : ''}
+                {selectedBlockIndex >= 0
+                  ? `${selectedBlockIndex}. `
+                  : ''}
                 {selectedBlock.title}
               </h1>
-              <p className={styles.subtitle}>{selectedBlock.description}</p>
-            </div>
 
-            <div className={styles.progressRow}>
-              <div className={styles.progressMeta}>
-                <span className={styles.progressLabel}>ВОПРОС</span>
+              <p className={styles.subtitle}>
+                {selectedBlock.description}
+              </p>
+            </header>
+
+            {/* ========================================
+                PROGRESS
+                ======================================== */}
+
+            <div
+              className={styles.progressRow}
+              aria-labelledby={progressLabelId}
+            >
+              <div
+                className={styles.progressMeta}
+              >
+                <span
+                  id={progressLabelId}
+                  className={styles.progressLabel}
+                >
+                  ВОПРОС
+                </span>
+
                 <span className={styles.progressCount}>
                   {currentIndex + 1} / {totalQuestions}
                 </span>
-                <span className={styles.progressAnswered}>
+
+                <span
+                  className={styles.progressAnswered}
+                  aria-live="polite"
+                >
                   отвечено {answeredCount} из {totalQuestions}
                 </span>
               </div>
-              <div className={styles.progressBar}>
+
+              <div
+                className={styles.progressBar}
+                role="progressbar"
+                aria-label="Прогресс заполнения блока"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={Math.round(
+                  progressPercentage,
+                )}
+              >
                 <div
                   className={styles.progressFill}
                   style={{
-                    width: totalQuestions > 0
-                      ? `${(answeredCount / totalQuestions) * 100}%`
-                      : '0%',
+                    width: `${progressPercentage}%`,
                   }}
                 />
               </div>
             </div>
 
+            {/* ========================================
+                CURRENT QUESTION
+                ======================================== */}
+
             {currentQuestion && (
-              <div
+              <section
                 key={currentQuestion.id}
                 className={styles.questionCard}
+                aria-labelledby={questionGroupId}
               >
-                <div className={styles.questionNumber}>
+                <div
+                  className={styles.questionNumber}
+                >
                   Вопрос {currentIndex + 1}
                 </div>
-                <div className={styles.questionText}>{currentQuestion.text}</div>
-                <div className={styles.options}>
-                  {currentQuestion.options.map((opt) => {
-                    const isSelected = currentAnswer === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        className={`${styles.option} ${isSelected ? styles.optionSelected : ''}`}
-                        onClick={() => handleSelectOption(opt.id)}
-                      >
-                        <span className={styles.optionMarker}>
-                          {isSelected && <Check size="0.75rem" strokeWidth={3} />}
-                        </span>
-                        <span className={styles.optionLabel}>{opt.label}</span>
-                      </button>
-                    );
-                  })}
+
+                <div
+                  id={questionGroupId}
+                  className={styles.questionText}
+                >
+                  {currentQuestion.text}
                 </div>
-              </div>
+
+                {/* ANSWER OPTIONS */}
+
+                <div
+                  className={styles.options}
+                  role="group"
+                  aria-label="Варианты ответа"
+                >
+                  {currentQuestion.options.map(
+                    (option) => {
+                      const isSelected =
+                        currentAnswer === option.id;
+
+                      return (
+                        <button
+                          key={option.id}
+                          type="button"
+                          className={[
+                            styles.option,
+                            isSelected
+                              ? styles.optionSelected
+                              : '',
+                          ]
+                            .filter(Boolean)
+                            .join(' ')}
+                          onClick={() =>
+                            handleSelectOption(option.id)
+                          }
+                          aria-pressed={isSelected}
+                        >
+                          <span
+                            className={styles.optionMarker}
+                            aria-hidden="true"
+                          >
+                            {isSelected && (
+                              <Check
+                                size="0.75rem"
+                                strokeWidth={3}
+                              />
+                            )}
+                          </span>
+
+                          <span
+                            className={styles.optionLabel}
+                          >
+                            {option.label}
+                          </span>
+                        </button>
+                      );
+                    },
+                  )}
+                </div>
+              </section>
             )}
+
+            {/* ========================================
+                QUESTION NAVIGATION
+                ======================================== */}
 
             <div className={styles.navRow}>
               <button
@@ -296,24 +721,36 @@ export const QuestionScreen = () => {
                 className={styles.navBtn}
                 onClick={goPrev}
                 disabled={isFirst}
+                aria-label="Предыдущий вопрос"
               >
                 <ChevronLeft size="1rem" />
+
                 Назад
               </button>
+
               <button
                 type="button"
                 className={styles.navBtn}
                 onClick={goNext}
-                disabled={isLast || !currentAnswered}
+                disabled={
+                  isLast || !currentAnswered
+                }
+                aria-label="Следующий вопрос"
               >
                 Далее
+
                 <ChevronRight size="1rem" />
               </button>
             </div>
 
+            {/* ========================================
+                FOOTER ACTIONS
+                ======================================== */}
+
             <div className={styles.footer}>
               {selectedBlockFilled ? (
                 <button
+                  type="button"
                   className={styles.analyzeBtn}
                   onClick={backToBlocks}
                 >
@@ -321,17 +758,19 @@ export const QuestionScreen = () => {
                 </button>
               ) : (
                 <button
+                  type="button"
                   className={styles.resetBtn}
                   onClick={backToBlocks}
                 >
                   <ArrowLeft size="0.875rem" />
+
                   К БЛОКАМ
                 </button>
               )}
             </div>
-          </div>
+          </section>
         )}
-      </div>
+      </main>
     </>
   );
 };

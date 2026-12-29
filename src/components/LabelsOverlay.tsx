@@ -1,15 +1,24 @@
-// src/components/LabelsOverlay.tsx
 import {
-  useEffect, useRef, useMemo,
-  type CSSProperties, type PointerEvent as ReactPointerEvent,
+  useEffect,
+  useMemo,
+  useRef,
+  type CSSProperties,
+  type MutableRefObject,
+  type PointerEvent as ReactPointerEvent,
 } from 'react';
+
 import {
   SEVERITY_COLORS,
   type BodyZone,
   type Severity,
   type ZoneRisk,
 } from '../data/zones';
-import { useIsMobile } from '../hooks/useMediaQuery';
+
+import { useMediaQuery } from '../hooks/useMediaQuery';
+
+// =========================================================
+// TYPES
+// =========================================================
 
 export interface ProjectedZone {
   zoneId: string;
@@ -30,8 +39,11 @@ interface LabelsOverlayProps {
   zones: { zone: BodyZone; risk: ZoneRisk }[];
   visibility: Map<string, boolean>;
   labelPositions: Map<string, { x: number; y: number }>;
-  projectionRef: React.MutableRefObject<ProjectionData>;
-  onLabelDragEnd: (zoneId: string, pos: { x: number; y: number }) => void;
+  projectionRef: MutableRefObject<ProjectionData>;
+  onLabelDragEnd: (
+    zoneId: string,
+    pos: { x: number; y: number },
+  ) => void;
 }
 
 interface Rect {
@@ -47,279 +59,715 @@ interface LayoutItem extends Rect {
 
 type Side = 'left' | 'right';
 
-const rectsIntersect = (a: Rect, b: Rect): boolean =>
-  a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+interface DragState {
+  zoneId: string;
+  pointerId: number;
+  startX: number;
+  startY: number;
+  origX: number;
+  origY: number;
+  w: number;
+  h: number;
+}
 
-const clamp = (v: number, min: number, max: number) =>
-  Math.max(min, Math.min(max, v));
+interface Viewport {
+  width: number;
+  height: number;
+}
+
+// =========================================================
+// RESPONSIVE SETTINGS
+// =========================================================
+
+const MOBILE_QUERY = '(max-width: 900px)';
+
+const DESKTOP_PADDING = 8;
+const MOBILE_PADDING = 5;
+
+const LABEL_GAP = 10;
+const LABEL_VERTICAL_STEP = 28;
+
+const MOBILE_MAX_WIDTH = 180;
+const DESKTOP_MAX_WIDTH = 250;
+
+// =========================================================
+// GEOMETRY HELPERS
+// =========================================================
+
+const clamp = (
+  value: number,
+  min: number,
+  max: number,
+): number => {
+  return Math.max(min, Math.min(max, value));
+};
+
+const rectsIntersect = (
+  a: Rect,
+  b: Rect,
+): boolean => {
+  return (
+    a.x < b.x + b.w &&
+    a.x + a.w > b.x &&
+    a.y < b.y + b.h &&
+    a.y + a.h > b.y
+  );
+};
+
+const expandRect = (
+  rect: Rect,
+  padding: number,
+): Rect => ({
+  x: rect.x - padding,
+  y: rect.y - padding,
+  w: rect.w + padding * 2,
+  h: rect.h + padding * 2,
+});
+
+const clampRect = (
+  rect: Rect,
+  width: number,
+  height: number,
+  padding: number,
+): Rect => ({
+  ...rect,
+  x: clamp(
+    rect.x,
+    padding,
+    Math.max(padding, width - rect.w - padding),
+  ),
+  y: clamp(
+    rect.y,
+    padding,
+    Math.max(padding, height - rect.h - padding),
+  ),
+});
+
+// =========================================================
+// PUSH LABEL AWAY FROM OBSTACLES
+// =========================================================
 
 const pushOutRect = (
   rect: Rect,
   obstacles: Rect[],
   width: number,
   height: number,
+  padding: number,
 ): Rect => {
-  let { x, y, w, h } = rect;
-  for (let iter = 0; iter < 10; iter++) {
-    let hit: Rect | null = null;
-    for (const o of obstacles) {
-      if (rectsIntersect({ x, y, w, h }, o)) {
-        hit = o;
-        break;
-      }
+  let result = { ...rect };
+
+  for (let iteration = 0; iteration < 16; iteration++) {
+    const collision = obstacles.find((obstacle) =>
+      rectsIntersect(result, obstacle),
+    );
+
+    if (!collision) {
+      break;
     }
-    if (!hit) break;
 
-    const overlapLeft = x + w - hit.x;
-    const overlapRight = hit.x + hit.w - x;
-    const overlapTop = y + h - hit.y;
-    const overlapBottom = hit.y + hit.h - y;
-    const min = Math.min(overlapLeft, overlapRight, overlapTop, overlapBottom);
+    const left = result.x + result.w - collision.x;
+    const right = collision.x + collision.w - result.x;
+    const top = result.y + result.h - collision.y;
+    const bottom = collision.y + collision.h - result.y;
 
-    if (min === overlapLeft) x -= overlapLeft;
-    else if (min === overlapRight) x += overlapRight;
-    else if (min === overlapTop) y -= overlapTop;
-    else y += overlapBottom;
+    const smallest = Math.min(
+      left,
+      right,
+      top,
+      bottom,
+    );
+
+    if (smallest === left) {
+      result.x -= left + padding;
+    } else if (smallest === right) {
+      result.x += right + padding;
+    } else if (smallest === top) {
+      result.y -= top + padding;
+    } else {
+      result.y += bottom + padding;
+    }
+
+    result = clampRect(
+      result,
+      width,
+      height,
+      padding,
+    );
   }
 
-  x = clamp(x, 4, Math.max(4, width - w - 4));
-  y = clamp(y, 4, Math.max(4, height - h - 4));
-  return { x, y, w, h };
+  return result;
 };
+
+// =========================================================
+// ANCHOR POINT
+// =========================================================
 
 const nearestEdgePoint = (
   center: { x: number; y: number },
   rect: Rect,
 ): { x: number; y: number } => {
-  const { x, y, w, h } = rect;
-  if (center.x < x) return { x, y: clamp(center.y, y, y + h) };
-  if (center.x > x + w) return { x: x + w, y: clamp(center.y, y, y + h) };
-  if (center.y < y) return { x: clamp(center.x, x, x + w), y };
-  if (center.y > y + h) return { x: clamp(center.x, x, x + w), y: y + h };
-  return { x: center.x, y: center.y };
+  if (center.x < rect.x) {
+    return {
+      x: rect.x,
+      y: clamp(
+        center.y,
+        rect.y,
+        rect.y + rect.h,
+      ),
+    };
+  }
+
+  if (center.x > rect.x + rect.w) {
+    return {
+      x: rect.x + rect.w,
+      y: clamp(
+        center.y,
+        rect.y,
+        rect.y + rect.h,
+      ),
+    };
+  }
+
+  if (center.y < rect.y) {
+    return {
+      x: clamp(
+        center.x,
+        rect.x,
+        rect.x + rect.w,
+      ),
+      y: rect.y,
+    };
+  }
+
+  if (center.y > rect.y + rect.h) {
+    return {
+      x: clamp(
+        center.x,
+        rect.x,
+        rect.x + rect.w,
+      ),
+      y: rect.y + rect.h,
+    };
+  }
+
+  const distances = [
+    {
+      distance: Math.abs(center.x - rect.x),
+      point: {
+        x: rect.x,
+        y: center.y,
+      },
+    },
+    {
+      distance: Math.abs(center.x - (rect.x + rect.w)),
+      point: {
+        x: rect.x + rect.w,
+        y: center.y,
+      },
+    },
+    {
+      distance: Math.abs(center.y - rect.y),
+      point: {
+        x: center.x,
+        y: rect.y,
+      },
+    },
+    {
+      distance: Math.abs(center.y - (rect.y + rect.h)),
+      point: {
+        x: center.x,
+        y: rect.y + rect.h,
+      },
+    },
+  ];
+
+  distances.sort(
+    (a, b) => a.distance - b.distance,
+  );
+
+  return distances[0].point;
 };
 
-const getSideLimitAtY = (
-  y: number,
-  itemH: number,
-  side: Side,
-  panelRects: Rect[],
-  width: number,
-): number => {
-  const testY = y + itemH / 2;
-  if (side === 'left') {
-    let limit = 8;
-    for (const pr of panelRects) {
-      const cx = pr.x + pr.w / 2;
-      const yOverlap = testY > pr.y && testY < pr.y + pr.h;
-      if (yOverlap && cx < width / 2) {
-        limit = Math.max(limit, pr.x + pr.w + 8);
-      }
-    }
-    return limit;
-  }
-  let limit = width - 8;
-  for (const pr of panelRects) {
-    const cx = pr.x + pr.w / 2;
-    const yOverlap = testY > pr.y && testY < pr.y + pr.h;
-    if (yOverlap && cx >= width / 2) {
-      limit = Math.min(limit, pr.x - 8);
-    }
-  }
-  return limit;
+// =========================================================
+// VIEWPORT
+// =========================================================
+
+const getViewport = (
+  projection: ProjectionData,
+): Viewport => {
+  const width =
+    projection.width ||
+    document.documentElement.clientWidth ||
+    window.innerWidth;
+
+  const height =
+    projection.height ||
+    document.documentElement.clientHeight ||
+    window.innerHeight;
+
+  return {
+    width,
+    height,
+  };
 };
+
+// =========================================================
+// UI OBSTACLES
+// =========================================================
+
+const getObstacleRects = (): Rect[] => {
+  const selectors = [
+    '[data-panel="true"]',
+    'nav[aria-label="Основная навигация"]',
+    '[role="dialog"][aria-modal="true"]',
+  ];
+
+  const elements = new Set<Element>();
+
+  selectors.forEach((selector) => {
+    document
+      .querySelectorAll(selector)
+      .forEach((element) => {
+        elements.add(element);
+      });
+  });
+
+  const obstacles: Rect[] = [];
+
+  elements.forEach((element) => {
+    const rect = element.getBoundingClientRect();
+
+    if (rect.width <= 0 || rect.height <= 0) {
+      return;
+    }
+
+    const style = window.getComputedStyle(element);
+
+    if (
+      style.display === 'none' ||
+      style.visibility === 'hidden'
+    ) {
+      return;
+    }
+
+    obstacles.push(
+      expandRect(
+        {
+          x: rect.left,
+          y: rect.top,
+          w: rect.width,
+          h: rect.height,
+        },
+        8,
+      ),
+    );
+  });
+
+  return obstacles;
+};
+
+// =========================================================
+// MODEL BOUNDS
+// =========================================================
+
+const getModelRect = (
+  zones: ProjectedZone[],
+  viewport: Viewport,
+): Rect => {
+  const markers = zones.flatMap((zone) =>
+    zone.markers.filter(
+      (marker) =>
+        Number.isFinite(marker.x) &&
+        Number.isFinite(marker.y),
+    ),
+  );
+
+  if (markers.length === 0) {
+    return {
+      x: viewport.width * 0.25,
+      y: viewport.height * 0.18,
+      w: viewport.width * 0.5,
+      h: viewport.height * 0.64,
+    };
+  }
+
+  const minX = Math.min(
+    ...markers.map((point) => point.x),
+  );
+
+  const maxX = Math.max(
+    ...markers.map((point) => point.x),
+  );
+
+  const minY = Math.min(
+    ...markers.map((point) => point.y),
+  );
+
+  const maxY = Math.max(
+    ...markers.map((point) => point.y),
+  );
+
+  return {
+    x: minX - 18,
+    y: minY - 18,
+    w: Math.max(1, maxX - minX + 36),
+    h: Math.max(1, maxY - minY + 36),
+  };
+};
+
+// =========================================================
+// SIDE SELECTION
+// =========================================================
 
 const pickSide = (
   center: { x: number; y: number },
   modelRect: Rect,
   panelRects: Rect[],
   width: number,
+  mobile: boolean,
 ): Side => {
-  const getSpace = (side: Side): number => {
-    const edge = getSideLimitAtY(center.y, 24, side, panelRects, width);
-    if (side === 'left') return Math.max(0, modelRect.x - 8 - edge);
-    return Math.max(0, edge - (modelRect.x + modelRect.w + 8));
-  };
-  const leftSpace = getSpace('left');
-  const rightSpace = getSpace('right');
-  if (leftSpace > rightSpace + 40) return 'left';
-  if (rightSpace > leftSpace + 40) return 'right';
-  return center.x < width / 2 ? 'left' : 'right';
+  const leftEdge = modelRect.x;
+  const rightEdge = modelRect.x + modelRect.w;
+
+  let leftSpace = Math.max(0, leftEdge);
+  let rightSpace = Math.max(0, width - rightEdge);
+
+  const markerY = center.y;
+
+  panelRects.forEach((panel) => {
+    const intersectsY =
+      markerY >= panel.y &&
+      markerY <= panel.y + panel.h;
+
+    if (!intersectsY) {
+      return;
+    }
+
+    const panelCenter = panel.x + panel.w / 2;
+
+    if (panelCenter < width / 2) {
+      leftSpace = Math.max(
+        0,
+        leftSpace - panel.w,
+      );
+    } else {
+      rightSpace = Math.max(
+        0,
+        rightSpace - panel.w,
+      );
+    }
+  });
+
+  if (leftSpace > rightSpace + 20) {
+    return 'left';
+  }
+
+  if (rightSpace > leftSpace + 20) {
+    return 'right';
+  }
+
+  if (mobile) {
+    return center.x < width / 2
+      ? 'right'
+      : 'left';
+  }
+
+  return center.x < width / 2
+    ? 'left'
+    : 'right';
 };
 
-// возвращает null, если снаружи модели места нет
+// =========================================================
+// FIND FREE LABEL POSITION
+// =========================================================
+
 const findSidePlacement = (
   side: Side,
-  item: { w: number; h: number; center: { x: number; y: number } },
+  item: {
+    w: number;
+    h: number;
+    center: { x: number; y: number };
+  },
   modelRect: Rect,
   occupied: Rect[],
-  panelRects: Rect[],
   width: number,
   height: number,
+  mobile: boolean,
 ): Rect | null => {
-  const step = 24;
-  const yAttempts = 25;
-  const xAttempts = 10;
-  const pad = 8;
-  const clampY = (y: number) =>
-    clamp(y, 8, Math.max(8, height - item.h - 8));
-  const baseY = item.center.y - item.h / 2;
+  const padding = mobile
+    ? MOBILE_PADDING
+    : DESKTOP_PADDING;
 
-  const tryAt = (x: number, baseYc: number): Rect | null => {
-    if (x < 4 || x + item.w > width - 4) return null;
-    for (let k = 0; k < yAttempts; k++) {
-      const dy =
-        k === 0
-          ? 0
-          : k % 2 === 1
-            ? -Math.ceil(k / 2) * step
-            : Math.ceil(k / 2) * step;
-      const y = clampY(baseYc + dy);
-      const sideLimit = getSideLimitAtY(y, item.h, side, panelRects, width);
-      if (side === 'left' && x < sideLimit) continue;
-      if (side === 'right' && x + item.w > sideLimit) continue;
-      const r = { x, y, w: item.w, h: item.h };
-      if (!occupied.some((o) => rectsIntersect(r, o))) return r;
-    }
+  const x = mobile
+    ? side === 'left'
+      ? padding
+      : width - item.w - padding
+    : side === 'left'
+      ? modelRect.x - LABEL_GAP - item.w
+      : modelRect.x + modelRect.w + LABEL_GAP;
+
+  if (
+    x < padding ||
+    x + item.w > width - padding
+  ) {
     return null;
-  };
+  }
 
-  if (side === 'left') {
-    const maxX = modelRect.x - pad - item.w;
-    for (let i = 0; i < xAttempts; i++) {
-      const x = maxX - i * step;
-      if (x < 4) break;
-      const r = tryAt(x, baseY);
-      if (r) return r;
+  const step = Math.max(
+    LABEL_VERTICAL_STEP,
+    item.h + 6,
+  );
+
+  for (let index = 0; index < 31; index++) {
+    let offset = 0;
+
+    if (index > 0) {
+      const distance = Math.ceil(index / 2) * step;
+
+      offset =
+        index % 2 === 1
+          ? -distance
+          : distance;
     }
-    const fbX = clamp(maxX, 4, width - item.w - 4);
-    return tryAt(fbX, baseY);
+
+    const candidate = clampRect(
+      {
+        x,
+        y: item.center.y - item.h / 2 + offset,
+        w: item.w,
+        h: item.h,
+      },
+      width,
+      height,
+      padding,
+    );
+
+    const collides = occupied.some((rect) =>
+      rectsIntersect(candidate, rect),
+    );
+
+    if (!collides) {
+      return candidate;
+    }
   }
 
-  const minX = modelRect.x + modelRect.w + pad;
-  for (let i = 0; i < xAttempts; i++) {
-    const x = minX + i * step;
-    if (x + item.w > width - 4) break;
-    const r = tryAt(x, baseY);
-    if (r) return r;
-  }
-  const fbX = clamp(minX, 4, width - item.w - 4);
-  return tryAt(fbX, baseY);
+  return null;
 };
 
-export const LabelsOverlay = (props: LabelsOverlayProps) => {
-  const { zones, visibility, projectionRef } = props;
+// =========================================================
+// COMPONENT
+// =========================================================
 
-  const isMobile = useIsMobile();
+export const LabelsOverlay = (
+  props: LabelsOverlayProps,
+) => {
+  const {
+    zones,
+    visibility,
+    projectionRef,
+  } = props;
+
+  const isMobile = useMediaQuery(MOBILE_QUERY);
+
+  // =======================================================
+  // REFS
+  // =======================================================
 
   const propsRef = useRef(props);
   propsRef.current = props;
+
   const isMobileRef = useRef(isMobile);
   isMobileRef.current = isMobile;
 
-  const labelElsRef = useRef<Map<string, HTMLDivElement>>(new Map());
-  const lineElsRef = useRef<Map<string, (SVGLineElement | null)[]>>(new Map());
-  const layoutRef = useRef<Map<string, LayoutItem>>(new Map());
-  const obstaclesRef = useRef<Rect[]>([]);
-  const sideLockRef = useRef<Map<string, Side>>(new Map());
+  const viewportRef = useRef<Viewport>({
+    width: 0,
+    height: 0,
+  });
 
-  const dragRef = useRef<{
-    zoneId: string;
-    startX: number;
-    startY: number;
-    origX: number;
-    origY: number;
-    w: number;
-    h: number;
-  } | null>(null);
-  const dragPosRef = useRef<{ x: number; y: number } | null>(null);
+  const labelElsRef =
+    useRef<Map<string, HTMLDivElement>>(
+      new Map(),
+    );
+
+  const lineElsRef =
+    useRef<Map<string, (SVGLineElement | null)[]>>(
+      new Map(),
+    );
+
+  const layoutRef =
+    useRef<Map<string, LayoutItem>>(
+      new Map(),
+    );
+
+  const obstaclesRef =
+    useRef<Rect[]>([]);
+
+  const sideLockRef =
+    useRef<Map<string, Side>>(
+      new Map(),
+    );
+
+  const lastViewportRef =
+    useRef<Viewport>({
+      width: 0,
+      height: 0,
+    });
+
+  const dragRef =
+    useRef<DragState | null>(null);
+
+  const dragPosRef =
+    useRef<{ x: number; y: number } | null>(
+      null,
+    );
+
+  // =======================================================
+  // VISIBLE ZONES
+  // =======================================================
+
+  const visibleZones = useMemo(() => {
+    return zones.filter(({ zone }) =>
+      visibility.get(zone.id),
+    );
+  }, [zones, visibility]);
+
+  // =======================================================
+  // UPDATE PROJECTION AND LABEL POSITIONS
+  // =======================================================
 
   useEffect(() => {
-    let raf = 0;
+    let frameId = 0;
+    let disposed = false;
+
+    const hideAll = () => {
+      labelElsRef.current.forEach((element) => {
+        element.style.display = 'none';
+      });
+
+      lineElsRef.current.forEach((lines) => {
+        lines.forEach((line) => {
+          if (line) {
+            line.style.display = 'none';
+          }
+        });
+      });
+    };
 
     const update = () => {
-      const {
-        zones: pZones,
-        visibility: pVisibility,
-        labelPositions: pLabelPositions,
-      } = propsRef.current;
-
-      const data = projectionRef.current;
-      const width = window.innerWidth;
-      const height = window.innerHeight;
-
-      if (!data || data.zones.length === 0) {
-        labelElsRef.current.forEach((el) => {
-          el.style.display = 'none';
-        });
-        lineElsRef.current.forEach((arr) => {
-          arr.forEach((line) => {
-            if (line) line.style.display = 'none';
-          });
-        });
-        raf = requestAnimationFrame(update);
+      if (disposed) {
         return;
       }
 
-      const projMap = new Map(data.zones.map((z) => [z.zoneId, z]));
+      const currentProps = propsRef.current;
 
-      const panelNodes = document.querySelectorAll('[data-panel="true"]');
-      const panelRects: Rect[] = [];
-      panelNodes.forEach((node) => {
-        const r = (node as HTMLElement).getBoundingClientRect();
-        if (r.width > 0 && r.height > 0) {
-          panelRects.push({
-            x: r.left - 6,
-            y: r.top - 6,
-            w: r.width + 12,
-            h: r.height + 12,
-          });
-        }
-      });
+      const projection = projectionRef.current;
 
-      let minX = Infinity;
-      let minY = Infinity;
-      let maxX = -Infinity;
-      let maxY = -Infinity;
-      data.zones.forEach((z) => {
-        z.markers.forEach((m) => {
-          if (m.x < minX) minX = m.x;
-          if (m.x > maxX) maxX = m.x;
-          if (m.y < minY) minY = m.y;
-          if (m.y > maxY) maxY = m.y;
-        });
-      });
+      if (
+        !projection ||
+        !projection.zones ||
+        projection.zones.length === 0
+      ) {
+        hideAll();
 
-      const modelRect: Rect = Number.isFinite(minX)
-        ? {
-            x: minX - 16,
-            y: minY - 16,
-            w: maxX - minX + 32,
-            h: maxY - minY + 32,
-          }
-        : { x: width / 2 - 80, y: height * 0.2, w: 160, h: height * 0.6 };
-
-      const obstacles: Rect[] = [...panelRects, modelRect];
-      // для drag модель не препятствие
-      obstaclesRef.current = panelRects;
-
-      // все видимые зоны (на мобилке тоже — без single-label ограничения)
-      const visibleIds = new Set<string>();
-      pZones.forEach(({ zone }) => {
-        if (pVisibility.get(zone.id)) visibleIds.add(zone.id);
-      });
-
-      for (const id of Array.from(sideLockRef.current.keys())) {
-        if (!visibleIds.has(id)) {
-          sideLockRef.current.delete(id);
-        }
+        frameId = requestAnimationFrame(update);
+        return;
       }
+
+      const viewport = getViewport(projection);
+
+      viewportRef.current = viewport;
+
+      const { width, height } = viewport;
+
+      if (width <= 0 || height <= 0) {
+        hideAll();
+
+        frameId = requestAnimationFrame(update);
+        return;
+      }
+
+      // Сброс блокировок сторон при изменении
+      // размеров окна или ориентации устройства.
+
+      const previousViewport =
+        lastViewportRef.current;
+
+      if (
+        Math.abs(previousViewport.width - width) > 2 ||
+        Math.abs(previousViewport.height - height) > 2
+      ) {
+        sideLockRef.current.clear();
+        lastViewportRef.current = viewport;
+      }
+
+      // Если открыта модальная мобильная шторка,
+      // скрываем подписи, чтобы они не мешали диалогу.
+
+      const dialogOpen = Boolean(
+        document.querySelector(
+          '[role="dialog"][aria-modal="true"]',
+        ),
+      );
+
+      if (dialogOpen) {
+        hideAll();
+
+        frameId = requestAnimationFrame(update);
+        return;
+      }
+
+      const mobile = isMobileRef.current;
+
+      const padding = mobile
+        ? MOBILE_PADDING
+        : DESKTOP_PADDING;
+
+      const obstacles = getObstacleRects();
+
+      obstaclesRef.current = obstacles;
+
+      const projectionMap = new Map(
+        projection.zones.map((zone) => [
+          zone.zoneId,
+          zone,
+        ]),
+      );
+
+      // Границы области, которую занимает модель.
+
+      const modelRect = getModelRect(
+        projection.zones,
+        viewport,
+      );
+
+      const visibleIds = new Set<string>();
+
+      currentProps.zones.forEach(({ zone }) => {
+        if (currentProps.visibility.get(zone.id)) {
+          visibleIds.add(zone.id);
+        }
+      });
+
+      // Удаляем блокировки скрытых зон.
+
+      Array.from(sideLockRef.current.keys()).forEach(
+        (zoneId) => {
+          if (!visibleIds.has(zoneId)) {
+            sideLockRef.current.delete(zoneId);
+          }
+        },
+      );
+
+      // ===================================================
+      // FIXED AND AUTOMATIC LABELS
+      // ===================================================
 
       const fixedItems: {
         zoneId: string;
         rect: Rect;
         center: { x: number; y: number };
       }[] = [];
+
       const autoItems: {
         zoneId: string;
         w: number;
@@ -327,274 +775,585 @@ export const LabelsOverlay = (props: LabelsOverlayProps) => {
         center: { x: number; y: number };
       }[] = [];
 
-      pZones.forEach(({ zone }) => {
-        if (!visibleIds.has(zone.id)) return;
-        const pd = projMap.get(zone.id);
-        if (!pd) return;
-        const el = labelElsRef.current.get(zone.id);
-        const w = el ? el.offsetWidth : 130;
-        const h = el ? el.offsetHeight : 24;
-
-        const drag = dragRef.current;
-        let fixedPos: { x: number; y: number } | null = null;
-        if (drag && drag.zoneId === zone.id && dragPosRef.current) {
-          fixedPos = dragPosRef.current;
-        } else {
-          const stored = pLabelPositions.get(zone.id);
-          if (stored) fixedPos = stored;
+      currentProps.zones.forEach(({ zone }) => {
+        if (!visibleIds.has(zone.id)) {
+          return;
         }
 
-        if (fixedPos) {
+        const projected =
+          projectionMap.get(zone.id);
+
+        if (!projected) {
+          return;
+        }
+
+        const element =
+          labelElsRef.current.get(zone.id);
+
+        if (!element) {
+          return;
+        }
+
+        const labelWidth = Math.min(
+          element.offsetWidth || 130,
+          width - padding * 2,
+        );
+
+        const labelHeight =
+          element.offsetHeight || 24;
+
+        const activeDrag = dragRef.current;
+
+        // Сохранённые координаты используем на десктопе.
+        // На мобильном экране автоматически размещаем
+        // подписи заново, чтобы не переносить старые
+        // координаты с широкого монитора.
+
+        const storedPosition =
+          !mobile
+            ? currentProps.labelPositions.get(zone.id)
+            : undefined;
+
+        const draggedPosition =
+          activeDrag?.zoneId === zone.id
+            ? dragPosRef.current
+            : null;
+
+        const fixedPosition =
+          draggedPosition || storedPosition;
+
+        if (fixedPosition) {
           fixedItems.push({
             zoneId: zone.id,
-            rect: { x: fixedPos.x, y: fixedPos.y, w, h },
-            center: pd.center,
+            rect: {
+              x: fixedPosition.x,
+              y: fixedPosition.y,
+              w: labelWidth,
+              h: labelHeight,
+            },
+            center: projected.center,
           });
         } else {
-          autoItems.push({ zoneId: zone.id, w, h, center: pd.center });
+          autoItems.push({
+            zoneId: zone.id,
+            w: labelWidth,
+            h: labelHeight,
+            center: projected.center,
+          });
         }
       });
 
-      const newLayout = new Map<string, LayoutItem>();
-      const occupied: Rect[] = [...obstacles];
+      // ===================================================
+      // PLACE FIXED LABELS
+      // ===================================================
 
-      // фиксированные — выталкиваем из панелей/других подписей, но не из модели
-      const nonModelObstacles = obstacles.filter((o) => o !== modelRect);
-      fixedItems.forEach(({ zoneId, rect, center }) => {
-        const pushed = pushOutRect(rect, nonModelObstacles, width, height);
-        newLayout.set(zoneId, {
-          ...pushed,
-          anchor: nearestEdgePoint(center, pushed),
-        });
-        occupied.push({ x: pushed.x, y: pushed.y, w: pushed.w, h: pushed.h });
-      });
+      const newLayout =
+        new Map<string, LayoutItem>();
 
-      autoItems.sort((a, b) => a.zoneId.localeCompare(b.zoneId));
+      const occupied: Rect[] = [
+        modelRect,
+        ...obstacles,
+      ];
+
+      const fixedObstacles = [
+        ...obstacles,
+      ];
+
+      fixedItems.forEach(
+        ({ zoneId, rect, center }) => {
+          const pushed = pushOutRect(
+            rect,
+            fixedObstacles,
+            width,
+            height,
+            padding,
+          );
+
+          const item: LayoutItem = {
+            ...pushed,
+            anchor: nearestEdgePoint(center, pushed),
+          };
+
+          newLayout.set(zoneId, item);
+
+          occupied.push(pushed);
+          fixedObstacles.push(pushed);
+        },
+      );
+
+      // ===================================================
+      // PLACE AUTOMATIC LABELS
+      // ===================================================
 
       autoItems.forEach((item) => {
-        let side = sideLockRef.current.get(item.zoneId);
+        let side =
+          sideLockRef.current.get(item.zoneId);
+
         if (!side) {
-          side = pickSide(item.center, modelRect, panelRects, width);
-          sideLockRef.current.set(item.zoneId, side);
+          side = pickSide(
+            item.center,
+            modelRect,
+            obstacles,
+            width,
+            mobile,
+          );
+
+          sideLockRef.current.set(
+            item.zoneId,
+            side,
+          );
         }
 
-        let rect = findSidePlacement(
+        let position = findSidePlacement(
           side,
           item,
           modelRect,
           occupied,
-          panelRects,
           width,
           height,
+          mobile,
         );
 
-        // сторона не подошла — пробуем другую
-        if (!rect) {
-          const otherSide: Side = side === 'left' ? 'right' : 'left';
-          rect = findSidePlacement(
-            otherSide,
+        // Если выбранная сторона занята,
+        // пробуем противоположную.
+
+        if (!position) {
+          const oppositeSide: Side =
+            side === 'left'
+              ? 'right'
+              : 'left';
+
+          position = findSidePlacement(
+            oppositeSide,
             item,
             modelRect,
             occupied,
-            panelRects,
             width,
             height,
+            mobile,
+          );
+
+          if (position) {
+            side = oppositeSide;
+
+            sideLockRef.current.set(
+              item.zoneId,
+              side,
+            );
+          }
+        }
+
+        // Последний вариант: размещение без учёта модели.
+        // Это особенно важно для узких телефонов,
+        // где свободного пространства по бокам нет.
+
+        if (!position) {
+          const sideX =
+            side === 'left'
+              ? padding
+              : width - item.w - padding;
+
+          position = pushOutRect(
+            {
+              x: sideX,
+              y: item.center.y - item.h / 2,
+              w: item.w,
+              h: item.h,
+            },
+            [
+              ...occupied.filter(
+                (rect) => rect !== modelRect,
+              ),
+            ],
+            width,
+            height,
+            padding,
           );
         }
 
-        // места снаружи модели нет
-        if (!rect) {
-          const occupiedWithoutModel = occupied.filter((o) => o !== modelRect);
-          if (isMobileRef.current) {
-            // мобилка: прижимаем к экранному краю на выбранной стороне,
-            // чтобы подпись оставалась «сбоку» от модели (с возможным перекрытием края)
-            const edgeX = side === 'left' ? 4 : width - item.w - 4;
-            const cy = item.center.y - item.h / 2;
-            rect = pushOutRect(
-              { x: edgeX, y: cy, w: item.w, h: item.h },
-              occupiedWithoutModel,
-              width,
-              height,
-            );
-          } else {
-            // десктоп: центр маркера (пользователь может перетащить)
-            const cx = item.center.x - item.w / 2;
-            const cy = item.center.y - item.h / 2;
-            rect = pushOutRect(
-              { x: cx, y: cy, w: item.w, h: item.h },
-              occupiedWithoutModel,
-              width,
-              height,
-            );
-          }
-        }
+        const layoutItem: LayoutItem = {
+          ...position,
+          anchor: nearestEdgePoint(
+            item.center,
+            position,
+          ),
+        };
 
-        newLayout.set(item.zoneId, {
-          ...rect,
-          anchor: nearestEdgePoint(item.center, rect),
-        });
-        occupied.push(rect);
+        newLayout.set(
+          item.zoneId,
+          layoutItem,
+        );
+
+        occupied.push(position);
       });
+
+      // ===================================================
+      // APPLY LAYOUT TO DOM
+      // ===================================================
 
       layoutRef.current = newLayout;
 
-      // ---- применяем к DOM ----
-      pZones.forEach(({ zone }) => {
-        const el = labelElsRef.current.get(zone.id);
-        const layout = newLayout.get(zone.id);
+      currentProps.zones.forEach(({ zone }) => {
+        const element =
+          labelElsRef.current.get(zone.id);
 
-        if (el) {
-          if (layout) {
-            el.style.transform = `translate3d(${layout.x}px, ${layout.y}px, 0)`;
-            el.style.display = 'block';
+        const layout =
+          newLayout.get(zone.id);
+
+        if (element) {
+          if (layout && visibleIds.has(zone.id)) {
+            element.style.transform =
+              `translate3d(${layout.x}px, ${layout.y}px, 0)`;
+
+            element.style.display = 'block';
           } else {
-            el.style.display = 'none';
+            element.style.display = 'none';
           }
         }
 
-        const lines = lineElsRef.current.get(zone.id) ?? [];
-        const pd = projMap.get(zone.id);
+        const lines =
+          lineElsRef.current.get(zone.id) ?? [];
 
-        if (layout && pd) {
-          lines.forEach((line, i) => {
-            const m = pd.markers[i];
-            if (!line || !m) return;
-            line.setAttribute('x1', String(m.x));
-            line.setAttribute('y1', String(m.y));
-            line.setAttribute('x2', String(layout.anchor.x));
-            line.setAttribute('y2', String(layout.anchor.y));
+        const projected =
+          projectionMap.get(zone.id);
+
+        if (layout && projected) {
+          lines.forEach((line, index) => {
+            const marker =
+              projected.markers[index];
+
+            if (!line || !marker) {
+              return;
+            }
+
+            line.setAttribute(
+              'x1',
+              String(marker.x),
+            );
+
+            line.setAttribute(
+              'y1',
+              String(marker.y),
+            );
+
+            line.setAttribute(
+              'x2',
+              String(layout.anchor.x),
+            );
+
+            line.setAttribute(
+              'y2',
+              String(layout.anchor.y),
+            );
+
             line.style.display = '';
           });
         } else {
           lines.forEach((line) => {
-            if (line) line.style.display = 'none';
+            if (line) {
+              line.style.display = 'none';
+            }
           });
         }
       });
 
-      raf = requestAnimationFrame(update);
+      frameId = requestAnimationFrame(update);
     };
 
-    raf = requestAnimationFrame(update);
-    return () => cancelAnimationFrame(raf);
+    frameId = requestAnimationFrame(update);
+
+    return () => {
+      disposed = true;
+      cancelAnimationFrame(frameId);
+    };
   }, [projectionRef]);
 
+  // =======================================================
+  // DESKTOP DRAGGING
+  // =======================================================
+
   const handlePointerDown = (
-    e: ReactPointerEvent<HTMLDivElement>,
+    event: ReactPointerEvent<HTMLDivElement>,
     zoneId: string,
   ) => {
-    e.stopPropagation();
-    e.preventDefault();
-    const layout = layoutRef.current.get(zoneId);
-    if (!layout) return;
+    if (isMobileRef.current) {
+      return;
+    }
+
+    const layout =
+      layoutRef.current.get(zoneId);
+
+    if (!layout) {
+      return;
+    }
+
+    event.preventDefault();
+    event.stopPropagation();
 
     dragRef.current = {
       zoneId,
-      startX: e.clientX,
-      startY: e.clientY,
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
       origX: layout.x,
       origY: layout.y,
       w: layout.w,
       h: layout.h,
     };
-    dragPosRef.current = { x: layout.x, y: layout.y };
 
-    const onMove = (ev: PointerEvent) => {
-      const d = dragRef.current;
-      if (!d) return;
-      const rawX = d.origX + (ev.clientX - d.startX);
-      const rawY = d.origY + (ev.clientY - d.startY);
-      const pushed = pushOutRect(
-        { x: rawX, y: rawY, w: d.w, h: d.h },
-        obstaclesRef.current,
-        window.innerWidth,
-        window.innerHeight,
+    dragPosRef.current = {
+      x: layout.x,
+      y: layout.y,
+    };
+
+    try {
+      event.currentTarget.setPointerCapture(
+        event.pointerId,
       );
-      dragPosRef.current = { x: pushed.x, y: pushed.y };
-    };
-
-    const onUp = () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-      window.removeEventListener('pointercancel', onUp);
-      const pos = dragPosRef.current;
-      dragRef.current = null;
-      dragPosRef.current = null;
-      if (pos) {
-        propsRef.current.onLabelDragEnd(zoneId, pos);
-      }
-    };
-
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-    window.addEventListener('pointercancel', onUp);
+    } catch {
+      // Pointer capture может быть недоступен
+      // в отдельных старых браузерах.
+    }
   };
+
+  const handlePointerMove = (
+    event: ReactPointerEvent<HTMLDivElement>,
+  ) => {
+    const drag = dragRef.current;
+
+    if (
+      !drag ||
+      drag.pointerId !== event.pointerId
+    ) {
+      return;
+    }
+
+    event.preventDefault();
+
+    const viewport = viewportRef.current;
+
+    const rawX =
+      drag.origX +
+      event.clientX -
+      drag.startX;
+
+    const rawY =
+      drag.origY +
+      event.clientY -
+      drag.startY;
+
+    const position = pushOutRect(
+      {
+        x: rawX,
+        y: rawY,
+        w: drag.w,
+        h: drag.h,
+      },
+      obstaclesRef.current,
+      viewport.width,
+      viewport.height,
+      DESKTOP_PADDING,
+    );
+
+    dragPosRef.current = {
+      x: position.x,
+      y: position.y,
+    };
+  };
+
+  const handlePointerUp = (
+    event: ReactPointerEvent<HTMLDivElement>,
+  ) => {
+    const drag = dragRef.current;
+
+    if (
+      !drag ||
+      drag.pointerId !== event.pointerId
+    ) {
+      return;
+    }
+
+    event.preventDefault();
+    event.stopPropagation();
+
+    const position = dragPosRef.current;
+
+    dragRef.current = null;
+    dragPosRef.current = null;
+
+    try {
+      if (
+        event.currentTarget.hasPointerCapture(
+          event.pointerId,
+        )
+      ) {
+        event.currentTarget.releasePointerCapture(
+          event.pointerId,
+        );
+      }
+    } catch {
+      // Безопасное завершение перетаскивания.
+    }
+
+    if (position) {
+      propsRef.current.onLabelDragEnd(
+        drag.zoneId,
+        position,
+      );
+    }
+  };
+
+  // =======================================================
+  // LABEL STYLE
+  // =======================================================
 
   const baseLabelStyle: CSSProperties = {
     position: 'absolute',
+
     left: 0,
     top: 0,
+
+    display: 'none',
+
+    boxSizing: 'border-box',
+
+    maxWidth: isMobile
+      ? `min(${MOBILE_MAX_WIDTH}px, calc(44vw - 8px))`
+      : `${DESKTOP_MAX_WIDTH}px`,
+
+    padding: isMobile
+      ? '5px 7px'
+      : '4px 8px',
+
     background: 'var(--glass-bg)',
+
     backdropFilter: 'blur(10px)',
     WebkitBackdropFilter: 'blur(10px)',
+
     borderStyle: 'solid',
     borderWidth: '1px',
     borderLeftWidth: '3px',
+
     borderRadius: '6px',
-    padding: '4px 8px',
-    fontSize: '0.6875rem',
+
+    fontSize: isMobile
+      ? '0.625rem'
+      : '0.6875rem',
+
     fontWeight: 600,
-    letterSpacing: '0.5px',
+
+    lineHeight: 1.3,
+
+    letterSpacing: '0.35px',
+
     textTransform: 'uppercase',
-    whiteSpace: 'nowrap',
-    boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
+
+    whiteSpace: isMobile
+      ? 'normal'
+      : 'nowrap',
+
+    overflowWrap: 'anywhere',
+
+    wordBreak: 'normal',
+
+    boxShadow:
+      '0 4px 12px rgba(0,0,0,0.15)',
+
     userSelect: 'none',
-    pointerEvents: 'auto',
-    cursor: 'grab',
-    touchAction: 'none',
+    WebkitUserSelect: 'none',
+
+    pointerEvents: isMobile
+      ? 'none'
+      : 'auto',
+
+    cursor: isMobile
+      ? 'default'
+      : 'grab',
+
+    touchAction: isMobile
+      ? 'auto'
+      : 'none',
+
     willChange: 'transform',
-    display: 'none',
+
+    zIndex: 91,
   };
 
-  // показываем все зоны с visibility=true (на мобилке — тоже)
-  const visibleZones = useMemo(() => {
-    return zones.filter(({ zone }) => visibility.get(zone.id));
-  }, [zones, visibility]);
+  // =======================================================
+  // RENDER
+  // =======================================================
 
   return (
     <div
       style={{
         position: 'fixed',
         inset: 0,
+
+        width: '100%',
+        height: '100%',
+
+        overflow: 'hidden',
+
         pointerEvents: 'none',
+
         zIndex: 90,
       }}
+      aria-label="Подписи зон риска"
     >
+      {/* ===============================================
+          CONNECTION LINES
+          =============================================== */}
+
       <svg
         width="100%"
         height="100%"
-        style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}
+        viewBox={
+          viewportRef.current.width > 0 &&
+          viewportRef.current.height > 0
+            ? `0 0 ${viewportRef.current.width} ${viewportRef.current.height}`
+            : undefined
+        }
+        preserveAspectRatio="none"
+        style={{
+          position: 'absolute',
+          inset: 0,
+
+          width: '100%',
+          height: '100%',
+
+          overflow: 'visible',
+
+          pointerEvents: 'none',
+        }}
+        aria-hidden="true"
       >
         {visibleZones.map(({ zone, risk }) => {
-          const color = SEVERITY_COLORS[risk.severity];
+          const color =
+            SEVERITY_COLORS[risk.severity];
+
           return (
             <g key={zone.id}>
-              {zone.points.map((_, i) => (
+              {zone.points.map((_, index) => (
                 <line
-                  key={i}
-                  ref={(el) => {
-                    if (el) {
-                      const arr = lineElsRef.current.get(zone.id) ?? [];
-                      arr[i] = el;
-                      lineElsRef.current.set(zone.id, arr);
-                    } else {
-                      const arr = lineElsRef.current.get(zone.id);
-                      if (arr) arr[i] = null;
-                    }
+                  key={index}
+                  ref={(element) => {
+                    const lines =
+                      lineElsRef.current.get(zone.id) ?? [];
+
+                    lines[index] = element;
+
+                    lineElsRef.current.set(
+                      zone.id,
+                      lines,
+                    );
                   }}
                   stroke={color}
-                  strokeWidth={1.5}
-                  style={{ display: 'none' }}
+                  strokeWidth={isMobile ? 1 : 1.5}
+                  strokeOpacity={isMobile ? 0.65 : 0.8}
+                  strokeLinecap="round"
+                  style={{
+                    display: 'none',
+                  }}
                 />
               ))}
             </g>
@@ -602,22 +1361,45 @@ export const LabelsOverlay = (props: LabelsOverlayProps) => {
         })}
       </svg>
 
+      {/* ===============================================
+          LABELS
+          =============================================== */}
+
       {visibleZones.map(({ zone, risk }) => {
-        const color = SEVERITY_COLORS[risk.severity];
+        const color =
+          SEVERITY_COLORS[risk.severity];
+
         return (
           <div
             key={zone.id}
-            ref={(el) => {
-              if (el) labelElsRef.current.set(zone.id, el);
-              else labelElsRef.current.delete(zone.id);
+            ref={(element) => {
+              if (element) {
+                labelElsRef.current.set(
+                  zone.id,
+                  element,
+                );
+              } else {
+                labelElsRef.current.delete(
+                  zone.id,
+                );
+              }
             }}
             style={{
               ...baseLabelStyle,
+
               borderColor: color,
               borderLeftColor: color,
+
               color,
             }}
-            onPointerDown={(e) => handlePointerDown(e, zone.id)}
+            aria-label={`${zone.label}: ${risk.percentage}%`}
+            title={`${zone.label}: ${risk.percentage}%`}
+            onPointerDown={(event) =>
+              handlePointerDown(event, zone.id)
+            }
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerUp}
+            onPointerCancel={handlePointerUp}
           >
             {zone.label} · {risk.percentage}%
           </div>
