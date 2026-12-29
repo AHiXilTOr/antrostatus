@@ -22,16 +22,23 @@ import {
   CircleDot,
   CircleOff,
   FileText,
+  Image as ImageIcon,
+  ImageOff,
   type LucideIcon,
 } from 'lucide-react';
 
 import { useStore } from '../store/useStore';
 import { useMediaQuery } from '../hooks/useMediaQuery';
-
 import { Scene } from './Scene';
 import { DraggablePanel } from './DraggablePanel';
-import { LabelsOverlay, type ProjectionData } from './LabelsOverlay';
-import { MobileNav, type MobileNavItem } from './MobileNav';
+import {
+  LabelsOverlay,
+  type ProjectionData,
+} from './LabelsOverlay';
+import {
+  MobileNav,
+  type MobileNavItem,
+} from './MobileNav';
 import { BottomSheet } from './BottomSheet';
 
 import {
@@ -132,15 +139,10 @@ const computeLayout = (): PanelLayout => {
         ) || 16
       : 16;
 
-  // Реальные размеры панелей в rem.
   const diagnosesWidth = 22 * rootFontSize;
   const notesWidth = 28 * rootFontSize;
-
-  // Левая навигация и промежуток до панели.
   const navigationWidth = 3.5 * rootFontSize;
   const panelGap = 1.5 * rootFontSize;
-
-  // Минимальные отступы от краёв.
   const edgePadding = Math.max(12, rootFontSize);
 
   const topAlignY = Math.max(
@@ -148,6 +150,7 @@ const computeLayout = (): PanelLayout => {
     Math.min(viewportHeight * 0.12, 112),
   );
 
+  // Keep the side panels close to the center without covering the model.
   const centerShift = Math.min(
     36,
     Math.max(16, viewportWidth * 0.018),
@@ -241,7 +244,6 @@ const PanelTitle = ({
     }
 
     const observer = new ResizeObserver(measure);
-
     observer.observe(wrap);
 
     let disposed = false;
@@ -281,8 +283,7 @@ const PanelTitle = ({
     display: 'inline-block',
     minWidth: 0,
     whiteSpace: 'nowrap',
-    transform:
-      scale < 1 ? `scale(${scale})` : undefined,
+    transform: scale < 1 ? `scale(${scale})` : undefined,
     transformOrigin: 'left center',
   };
 
@@ -309,10 +310,7 @@ const PanelTitle = ({
           </span>
         )}
 
-        <span
-          ref={textRef}
-          style={textStyle}
-        >
+        <span ref={textRef} style={textStyle}>
           {children}
         </span>
       </span>
@@ -337,12 +335,10 @@ export const MainScreen = () => {
   const {
     activeFactors,
     riskZones,
-
     modelScene,
     modelProgress,
     modelError,
     retryModel,
-
     themeMode,
     cycleThemeMode,
     goToQuestions,
@@ -354,8 +350,7 @@ export const MainScreen = () => {
 
   const isMobile = useMediaQuery(MOBILE_LAYOUT_QUERY);
 
-  const [layout, setLayout] =
-    useState<PanelLayout>(computeLayout);
+  const [layout, setLayout] = useState<PanelLayout>(computeLayout);
 
   useEffect(() => {
     const updateLayout = () => {
@@ -363,19 +358,11 @@ export const MainScreen = () => {
     };
 
     window.addEventListener('resize', updateLayout);
-
-    window.visualViewport?.addEventListener(
-      'resize',
-      updateLayout,
-    );
+    window.visualViewport?.addEventListener('resize', updateLayout);
 
     return () => {
       window.removeEventListener('resize', updateLayout);
-
-      window.visualViewport?.removeEventListener(
-        'resize',
-        updateLayout,
-      );
+      window.visualViewport?.removeEventListener('resize', updateLayout);
     };
   }, []);
 
@@ -383,11 +370,8 @@ export const MainScreen = () => {
   // MOBILE SHEETS
   // =======================================================
 
-  const [risksSheetOpen, setRisksSheetOpen] =
-    useState(false);
-
-  const [notesSheetOpen, setNotesSheetOpen] =
-    useState(false);
+  const [risksSheetOpen, setRisksSheetOpen] = useState(false);
+  const [notesSheetOpen, setNotesSheetOpen] = useState(false);
 
   const openRisksSheet = useCallback(() => {
     setNotesSheetOpen(false);
@@ -406,9 +390,6 @@ export const MainScreen = () => {
   const closeNotesSheet = useCallback(() => {
     setNotesSheetOpen(false);
   }, []);
-
-  // При переходе из мобильного режима в десктопный
-  // закрываем шторки, чтобы они не открывались повторно.
 
   useEffect(() => {
     if (!isMobile) {
@@ -445,12 +426,10 @@ export const MainScreen = () => {
 
   const isModelReady = Boolean(modelScene);
   const isLoading = !isModelReady && !modelError;
-
   const showOverlay =
     loaderVisible && (isLoading || Boolean(modelError));
 
   const { loaded, total, speed } = modelProgress;
-
   const isIndeterminate = isLoading && total === 0;
 
   const displayProgress =
@@ -459,33 +438,25 @@ export const MainScreen = () => {
       : 0;
 
   const strokeDashoffset =
-    LOADER_RING_CIRCUMFERENCE *
-    (1 - displayProgress / 100);
+    LOADER_RING_CIRCUMFERENCE * (1 - displayProgress / 100);
 
   // =======================================================
   // ACTIVE RISKS
   // =======================================================
 
   const activeZonesList = useMemo(() => {
-    const result: {
-      zone: BodyZone;
-      risk: ZoneRisk;
-    }[] = [];
+    const result: { zone: BodyZone; risk: ZoneRisk }[] = [];
 
     riskZones.forEach((risk, zoneId) => {
       const zone = ZONE_MAP[zoneId];
 
       if (zone) {
-        result.push({
-          zone,
-          risk,
-        });
+        result.push({ zone, risk });
       }
     });
 
     result.sort(
-      (a, b) =>
-        b.risk.percentage - a.risk.percentage,
+      (a, b) => b.risk.percentage - a.risk.percentage,
     );
 
     return result;
@@ -512,22 +483,20 @@ export const MainScreen = () => {
   }, []);
 
   // =======================================================
-  // LABEL VISIBILITY AND POSITIONS
+  // MODEL VISIBILITY CONTROLS
   // =======================================================
 
   const [labelVisibility, setLabelVisibility] =
     useState<Map<string, boolean>>(new Map());
 
   const [labelPositions, setLabelPositions] =
-    useState<Map<string, { x: number; y: number }>>(
-      new Map(),
-    );
+    useState<Map<string, { x: number; y: number }>>(new Map());
 
   const [showNerves, setShowNerves] = useState(false);
+  const [showTexture, setShowTexture] = useState(false);
   const [showMarkers, setShowMarkers] = useState(true);
 
-  const topRiskId =
-    activeZonesList[0]?.zone.id ?? null;
+  const topRiskId = activeZonesList[0]?.zone.id ?? null;
 
   const alwaysShowIds = useMemo(() => {
     const result = new Set<string>();
@@ -543,25 +512,17 @@ export const MainScreen = () => {
     const result = new Map<string, boolean>();
 
     activeZonesList.forEach(({ zone }) => {
-      const defaultVisibility =
-        alwaysShowIds.has(zone.id);
-
+      const defaultVisibility = alwaysShowIds.has(zone.id);
       const override = labelVisibility.get(zone.id);
 
       result.set(
         zone.id,
-        override !== undefined
-          ? override
-          : defaultVisibility,
+        override !== undefined ? override : defaultVisibility,
       );
     });
 
     return result;
-  }, [
-    activeZonesList,
-    alwaysShowIds,
-    labelVisibility,
-  ]);
+  }, [activeZonesList, alwaysShowIds, labelVisibility]);
 
   const hiddenVisibility = useMemo(
     () => new Map<string, boolean>(),
@@ -572,12 +533,13 @@ export const MainScreen = () => {
     ? showStateMap
     : hiddenVisibility;
 
-  // Удаляем данные зон, которых больше нет.
+  // =======================================================
+  // CLEAN UP REMOVED ZONES
+  // =======================================================
 
   useEffect(() => {
     setLabelVisibility((previous) => {
       let changed = false;
-
       const next = new Map(previous);
 
       for (const id of previous.keys()) {
@@ -592,7 +554,6 @@ export const MainScreen = () => {
 
     setLabelPositions((previous) => {
       let changed = false;
-
       const next = new Map(previous);
 
       for (const id of previous.keys()) {
@@ -606,17 +567,13 @@ export const MainScreen = () => {
     });
   }, [riskZones]);
 
-  // Удаляем позиции скрытых подписей.
-
   useEffect(() => {
     setLabelPositions((previous) => {
       let changed = false;
-
       const next = new Map(previous);
 
       for (const id of previous.keys()) {
-        const isVisible =
-          showStateMap.get(id) ?? false;
+        const isVisible = showStateMap.get(id) ?? false;
 
         if (!isVisible) {
           next.delete(id);
@@ -628,21 +585,19 @@ export const MainScreen = () => {
     });
   }, [showStateMap]);
 
+  // =======================================================
+  // LABEL INTERACTIONS
+  // =======================================================
+
   const toggleZoneVisibility = useCallback(
     (zoneId: string) => {
       setLabelVisibility((previous) => {
-        const defaultVisibility =
-          alwaysShowIds.has(zoneId);
-
+        const defaultVisibility = alwaysShowIds.has(zoneId);
         const override = previous.get(zoneId);
-
         const currentVisibility =
-          override !== undefined
-            ? override
-            : defaultVisibility;
+          override !== undefined ? override : defaultVisibility;
 
         const next = new Map(previous);
-
         next.set(zoneId, !currentVisibility);
 
         return next;
@@ -652,15 +607,10 @@ export const MainScreen = () => {
   );
 
   const handleLabelDragEnd = useCallback(
-    (
-      zoneId: string,
-      position: { x: number; y: number },
-    ) => {
+    (zoneId: string, position: { x: number; y: number }) => {
       setLabelPositions((previous) => {
         const next = new Map(previous);
-
         next.set(zoneId, position);
-
         return next;
       });
     },
@@ -723,7 +673,7 @@ export const MainScreen = () => {
   };
 
   const toggleBtnOffStyle: CSSProperties = {
-    opacity: 0.35,
+    opacity: 0.45,
   };
 
   // =======================================================
@@ -734,26 +684,19 @@ export const MainScreen = () => {
     <div className={styles.factorGrid}>
       {ALL_FACTORS.map((factor, index) => {
         const isActive = activeSet.has(factor.id);
-
-        const severity =
-          factorSeverities.get(factor.id);
-
+        const severity = factorSeverities.get(factor.id);
         const Icon = factor.icon;
 
         const cellClass = [
           styles.factorCell,
-          isActive
-            ? styles.factorCellActive
-            : '',
+          isActive ? styles.factorCellActive : '',
         ]
           .filter(Boolean)
           .join(' ');
 
         const cellStyle: CSSProperties | undefined =
           isActive && severity
-            ? {
-                color: SEVERITY_COLORS[severity],
-              }
+            ? { color: SEVERITY_COLORS[severity] }
             : undefined;
 
         return (
@@ -764,14 +707,11 @@ export const MainScreen = () => {
             data-tooltip={factor.tooltip}
             title={factor.tooltip}
             role="img"
-            aria-label={`${factor.label}: ${
-              isActive ? 'активен' : 'не активен'
-            }`}
+            aria-label={`${factor.label}: ${isActive ? 'активен' : 'не активен'}`}
           >
             <span className={styles.factorIndex}>
               {String(index + 1).padStart(2, '0')}
             </span>
-
             <Icon size="2rem" />
           </div>
         );
@@ -794,18 +734,13 @@ export const MainScreen = () => {
           const reasons = risk.triggered
             .map((trigger) =>
               trigger.factors
-                .map(
-                  (factorId) =>
-                    factorLabels.get(factorId) ??
-                    factorId,
-                )
+                .map((factorId) => factorLabels.get(factorId) ?? factorId)
                 .join(' + '),
             )
             .join('; ');
 
           const isLabelShown =
-            showMarkers &&
-            (showStateMap.get(zone.id) ?? false);
+            showMarkers && (showStateMap.get(zone.id) ?? false);
 
           const isDisabled = !showMarkers;
 
@@ -814,15 +749,12 @@ export const MainScreen = () => {
               key={zone.id}
               className={[
                 styles.recItem,
-                isLabelShown
-                  ? styles.recItemActive
-                  : '',
+                isLabelShown ? styles.recItemActive : '',
               ]
                 .filter(Boolean)
                 .join(' ')}
               style={{
-                borderLeftColor:
-                  SEVERITY_COLORS[risk.severity],
+                borderLeftColor: SEVERITY_COLORS[risk.severity],
               }}
               role="button"
               tabIndex={0}
@@ -839,17 +771,11 @@ export const MainScreen = () => {
                 if (!showMarkers) {
                   return;
                 }
-
                 toggleZoneVisibility(zone.id);
               }}
-              onPointerDown={(event) =>
-                event.stopPropagation()
-              }
+              onPointerDown={(event) => event.stopPropagation()}
               onKeyDown={(event) => {
-                if (
-                  event.key === 'Enter' ||
-                  event.key === ' '
-                ) {
+                if (event.key === 'Enter' || event.key === ' ') {
                   event.preventDefault();
 
                   if (!showMarkers) {
@@ -864,23 +790,16 @@ export const MainScreen = () => {
                 <span className={styles.recZone}>
                   {zone.label}
                 </span>
-
                 <span
                   className={styles.recSeverity}
-                  style={{
-                    color:
-                      SEVERITY_COLORS[risk.severity],
-                  }}
+                  style={{ color: SEVERITY_COLORS[risk.severity] }}
                 >
-                  {risk.percentage}% ·{' '}
-                  {SEVERITY_LABELS[risk.severity]}
+                  {risk.percentage}% · {SEVERITY_LABELS[risk.severity]}
                 </span>
               </div>
 
               <div className={styles.recText}>
-                {RECOMMENDATIONS[zone.id]?.[
-                  risk.severity
-                ] ?? ''}
+                {RECOMMENDATIONS[zone.id]?.[risk.severity] ?? ''}
               </div>
 
               {reasons && (
@@ -922,12 +841,9 @@ export const MainScreen = () => {
     },
     {
       id: 'markers',
-      icon: showMarkers
-        ? CircleDot
-        : CircleOff,
+      icon: showMarkers ? CircleDot : CircleOff,
       label: 'Точки',
-      onClick: () =>
-        setShowMarkers((previous) => !previous),
+      onClick: () => setShowMarkers((previous) => !previous),
       active: showMarkers,
     },
     {
@@ -939,15 +855,22 @@ export const MainScreen = () => {
   ];
 
   // =======================================================
+  // TEXTURE TOGGLE CONTROL
+  // =======================================================
+
+  const textureLabel = showTexture
+    ? 'Скрыть текстуру модели'
+    : 'Показать текстуру модели';
+
+  const TextureIcon = showTexture ? ImageIcon : ImageOff;
+
+  // =======================================================
   // RENDER
   // =======================================================
 
   return (
     <>
-      {/* ================================================
-          THREE.JS CANVAS
-          ================================================ */}
-
+      {/* THREE.JS CANVAS */}
       <div className={styles.canvasWrapper}>
         <Canvas
           camera={{
@@ -957,7 +880,6 @@ export const MainScreen = () => {
           dpr={isMobile ? 1 : [1, 1.75]}
         >
           <ambientLight intensity={0.5} />
-
           <directionalLight
             position={[10, 10, 5]}
             intensity={1}
@@ -972,16 +894,14 @@ export const MainScreen = () => {
                 visibility={showStateMap}
                 showNerves={showNerves}
                 showMarkers={showMarkers}
+                showTexture={showTexture}
               />
             )}
           </Suspense>
         </Canvas>
       </div>
 
-      {/* ================================================
-          MODEL LABELS
-          ================================================ */}
-
+      {/* MODEL LABELS */}
       <LabelsOverlay
         zones={activeZonesList}
         visibility={effectiveVisibility}
@@ -990,15 +910,10 @@ export const MainScreen = () => {
         onLabelDragEnd={handleLabelDragEnd}
       />
 
-      {/* ================================================
-          MOBILE INTERFACE
-          ================================================ */}
-
+      {/* MOBILE INTERFACE */}
       {isMobile && (
         <>
           <MobileNav items={mobileNavItems} />
-
-          {/* RISKS SHEET */}
 
           <BottomSheet
             open={risksSheetOpen}
@@ -1012,9 +927,7 @@ export const MainScreen = () => {
               <button
                 className={[
                   styles.sheetToggle,
-                  showNerves
-                    ? styles.sheetToggleOn
-                    : '',
+                  showNerves ? styles.sheetToggleOn : '',
                 ]
                   .filter(Boolean)
                   .join(' ')}
@@ -1022,20 +935,39 @@ export const MainScreen = () => {
                   setShowNerves((previous) => !previous)
                 }
                 aria-pressed={showNerves}
+                aria-label={
+                  showNerves
+                    ? 'Скрыть нервную систему'
+                    : 'Показать нервную систему'
+                }
                 type="button"
               >
                 <Network size="1rem" />
+                {showNerves ? 'Скрыть нервы' : 'Показать нервы'}
+              </button>
 
-                {showNerves
-                  ? 'Скрыть нервы'
-                  : 'Показать нервы'}
+              <button
+                className={[
+                  styles.sheetToggle,
+                  showTexture ? styles.sheetToggleOn : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
+                onClick={() =>
+                  setShowTexture((previous) => !previous)
+                }
+                aria-pressed={showTexture}
+                aria-label={textureLabel}
+                title={textureLabel}
+                type="button"
+              >
+                <TextureIcon size="1rem" />
+                {showTexture ? 'Отключить текстуру' : 'Текстура модели'}
               </button>
             </div>
 
             {renderRisksGrid()}
           </BottomSheet>
-
-          {/* NOTES SHEET */}
 
           <BottomSheet
             open={notesSheetOpen}
@@ -1049,14 +981,10 @@ export const MainScreen = () => {
         </>
       )}
 
-      {/* ================================================
-          DESKTOP INTERFACE
-          ================================================ */}
-
+      {/* DESKTOP INTERFACE */}
       {!isMobile && (
         <>
           {/* SIDE NAVIGATION */}
-
           <div
             className={[
               styles.panelGlass,
@@ -1072,10 +1000,7 @@ export const MainScreen = () => {
                 type="button"
               >
                 <HelpCircle size="1.375rem" />
-
-                <span className={styles.tooltip}>
-                  Вопросы
-                </span>
+                <span className={styles.tooltip}>Вопросы</span>
               </button>
 
               <button
@@ -1088,10 +1013,7 @@ export const MainScreen = () => {
                 type="button"
               >
                 <ThemeIcon size="1.375rem" />
-
-                <span className={styles.tooltip}>
-                  {themeTooltip}
-                </span>
+                <span className={styles.tooltip}>{themeTooltip}</span>
               </button>
 
               <button
@@ -1105,11 +1027,7 @@ export const MainScreen = () => {
                     : 'Показать точки, подписи и линии'
                 }
                 aria-pressed={showMarkers}
-                style={
-                  showMarkers
-                    ? toggleBtnOnStyle
-                    : toggleBtnOffStyle
-                }
+                style={showMarkers ? toggleBtnOnStyle : toggleBtnOffStyle}
                 type="button"
               >
                 {showMarkers ? (
@@ -1117,7 +1035,6 @@ export const MainScreen = () => {
                 ) : (
                   <CircleOff size="1.375rem" />
                 )}
-
                 <span className={styles.tooltip}>
                   {showMarkers
                     ? 'Скрыть точки и подписи'
@@ -1136,26 +1053,34 @@ export const MainScreen = () => {
                     : 'Показать нервную систему'
                 }
                 aria-pressed={showNerves}
-                style={
-                  showNerves
-                    ? toggleBtnOnStyle
-                    : toggleBtnOffStyle
-                }
+                style={showNerves ? toggleBtnOnStyle : toggleBtnOffStyle}
                 type="button"
               >
                 <Network size="1.375rem" />
-
                 <span className={styles.tooltip}>
                   {showNerves
                     ? 'Скрыть нервную систему'
                     : 'Показать нервную систему'}
                 </span>
               </button>
+
+              <button
+                className={styles.iconBtn}
+                onClick={() =>
+                  setShowTexture((previous) => !previous)
+                }
+                aria-label={textureLabel}
+                aria-pressed={showTexture}
+                style={showTexture ? toggleBtnOnStyle : toggleBtnOffStyle}
+                type="button"
+              >
+                <TextureIcon size="1.375rem" />
+                <span className={styles.tooltip}>{textureLabel}</span>
+              </button>
             </div>
           </div>
 
           {/* RISKS PANEL */}
-
           <DraggablePanel
             initialPosition={{
               x: layout.xDiagnoses,
@@ -1174,12 +1099,10 @@ export const MainScreen = () => {
             >
               РИСКИ
             </PanelTitle>
-
             {renderRisksGrid()}
           </DraggablePanel>
 
           {/* NOTES PANEL */}
-
           <DraggablePanel
             initialPosition={{
               x: layout.xNotes,
@@ -1197,16 +1120,12 @@ export const MainScreen = () => {
             >
               ЗАМЕТКИ:
             </PanelTitle>
-
             {renderNotesList()}
           </DraggablePanel>
         </>
       )}
 
-      {/* ================================================
-          MODEL RELOAD BUTTON
-          ================================================ */}
-
+      {/* MODEL RELOAD BUTTON */}
       {modelScene && (
         <button
           className={styles.reloadBtn}
@@ -1220,10 +1139,7 @@ export const MainScreen = () => {
         </button>
       )}
 
-      {/* ================================================
-          MODEL LOADER
-          ================================================ */}
-
+      {/* MODEL LOADER */}
       {showOverlay && (
         <div
           className={styles.loaderOverlay}
@@ -1262,9 +1178,7 @@ export const MainScreen = () => {
                 role="progressbar"
                 aria-busy={isIndeterminate}
                 aria-valuenow={
-                  isIndeterminate
-                    ? undefined
-                    : displayProgress
+                  isIndeterminate ? undefined : displayProgress
                 }
                 aria-valuemin={0}
                 aria-valuemax={100}
@@ -1277,19 +1191,15 @@ export const MainScreen = () => {
                     cy="50"
                     r={LOADER_RING_RADIUS}
                   />
-
                   <circle
                     className={styles.loaderRingFg}
                     cx="50"
                     cy="50"
                     r={LOADER_RING_RADIUS}
-                    strokeDasharray={
-                      LOADER_RING_CIRCUMFERENCE
-                    }
+                    strokeDasharray={LOADER_RING_CIRCUMFERENCE}
                     strokeDashoffset={strokeDashoffset}
                   />
                 </svg>
-
                 <div className={styles.loaderPercent}>
                   {displayProgress}%
                 </div>
@@ -1303,7 +1213,6 @@ export const MainScreen = () => {
                 <div className={styles.loaderBytes}>
                   {bytesLabel}
                 </div>
-
                 {speedLabel && (
                   <div className={styles.loaderSpeed}>
                     {speedLabel}
@@ -1315,10 +1224,7 @@ export const MainScreen = () => {
         </div>
       )}
 
-      {/* ================================================
-          DISCLAIMER
-          ================================================ */}
-
+      {/* DISCLAIMER */}
       <div
         className={styles.disclaimer}
         data-panel="true"
